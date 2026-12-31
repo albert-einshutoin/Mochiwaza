@@ -11,7 +11,7 @@
 
 1. **形式のみ**　v1 の [JSON Schema](../contracts/v1/schema.json) による応答検査。今回の変形はすべて形式上は有効。
 2. **短い確認**　形式に加え、3項目の過不足と状態、確定した値のページ・スカラー範囲・原文・行頭ラベル・行末・暦日を照合する。Python の試験用判定で、生成した行形式と現代の日付だけを扱う。ほかの行の探索、理由の裏付け、最初の出現かの検査は省いた。
-3. **手順一式**　実際の [ProductPort](../Sources/Mochiwaza/ProductWire.swift#L170-L206) が、試験用のローカル交換先から受けた応答を[規則から再計算](../Sources/Mochiwaza/MeetingExtraction.swift#L57-L69)して照合する。製品が Python を呼ぶことはない。要求・版・範囲・資料IDは全条件で正しく揃えた。
+3. **手順一式**　実際の [ProductPort](../Sources/Mochiwaza/ProductWire.swift#L170-L206) が、試験用のローカル交換先から受けた応答を[規則から再計算](../Sources/Mochiwaza/MeetingExtraction.swift#L63-L84)して照合する。製品が Python を呼ぶことはない。要求・版・範囲・資料IDは全条件で正しく揃えた。
 
 | 候補回答 | 件数 | 形式のみ | 短い確認 | 手順一式 |
 | --- | ---: | ---: | ---: | ---: |

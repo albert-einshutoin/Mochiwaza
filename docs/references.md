@@ -182,6 +182,57 @@ Blood の[固定版取得の挙動](https://github.com/anomalyco/blood/blob/1147
 - [Lean の検査器](../research/proof/verify_rules.py)と[重複省略の証明](../research/proof/Repeat.lean)を追加した。[Bend2 の verdict](https://github.com/bendlang/bend/blob/6dda2093ab084e21529e1906b3d0e55b8b5ebe50/bend2/main.ts#L962-L990) は処理系の検査として扱う。実装と仕様の同値性をこの結果だけから推定しない。
 - Blood は今回の Swift release の `minos` 14.0 と[上記の既存試験](#languages)の出力を照合した。既存の arm64 ライブラリは14.0指定で21個すべて15.0。Mochiwaza の Blood 版、Wasm GC、C++ の性能は未測定。
 
+<a id="e13"></a>
+## E13　探索で確かめられなかった項目（2026-12-31）
+
+[設計](design.md#e13)・[再評価条件](roadmap.md#e13)・[実行する比較と反例](../Tests/MochiwazaTests/MeetingReviewNeedsTests.swift)
+
+| 一次資料 | 記事が報告したこと | この製品での判断 |
+| --- | --- | --- |
+| [LayerX の開発基盤](https://tech.layerx.co.jp/entry/why-we-built-our-background-agent) | クラウド上の開発環境を提供し、作業履歴を今後の改善につなぐ構想を示す。PR作成割合は普及の指標。 | 失敗をテストに残す。ホスト外での作業実行と履歴保存は扱わない。PR数を正解率に換算しない。 |
+| [アラート対応](https://tech.layerx.co.jp/entry/haro-alert-loop) | 過去の調査の繰り返しや検索漏れから、事象の知識と巡回方法を分けた。同じ学びが2回出たら手順に反映し、設定変更等は人に委ねる。 | 同一項目の繰り返しはまとめる。別の原因の同定はできない。反復だけで抽出規則を変えると誤認も固定されるため自動変更を見送る。 |
+| [探索的テスト](https://tech.layerx.co.jp/entry/haro-et-agent) | 画面操作とログ等による再検査を分け、未確認点を次回に渡す。47シナリオ・9ラウンド、13仕様中10件を画面で確認したとの報告。 | 観点の持越しを採用。今回の追加検査は同一原文の再読なので独立の事実確認ではない。記事のモデル別費用や成功率は流用しない。 |
+
+### 比較した範囲
+
+変更前に既存の局所ポートと追加日付確認で、日英各5件を再生した。欠落、正常、別見出しの判読不能、別見出しとの矛盾、通常ラベル同士の矛盾。別見出しの問題4件が v1 では `complete` でも追加確認で保留された。変更後も10件の状態・理由・追加確認は一致した。既存ホストにも追加確認と版照合があり、実際に4件の誤操作があったという意味ではない。
+
+本比較は日英各12件。1会議の合成資料、許可ページ2・7を逆順で入力、予算2、要求版 snap-1、必要な版表示2。正解は先に指定した再確認項目・理由・再読する文字列。全72項目中30項目が未確認。3方式に同じ入力を与えた。**haro の実行は含まない**。
+
+| 方式 | 未確認の項目名を回収 | 不要な項目 | 引き継げる根拠 |
+| --- | ---: | ---: | --- |
+| 現行 v1 の gaps だけ | 20/30 | 0 | 理由。該当する値の原文位置は含まない |
+| 記事から作った比較用の規則 | 30/30 | 0 | 未確認の名前を集合に残す。v1 の gaps に既存の日付確認で候補なしの項目と指定版不一致を追加 |
+| 新しい組込補助 | 30/30 | 0 | 30件の理由と必要ページ、位置28箇所を UTF-8 の原文まで再照合 |
+
+位置は項目数とは別。矛盾は最初の異なる値2件、判読不能は代表行、版表示の不一致は該当値。v1 で欠落し別見出しにだけ候補があればその位置を参考に残す。無記載は位置0件で調べた範囲を示す。欠測は無記載に数えない。古い要求版、別資料、正規化による改変、必要ページ不足、重複、空集合、1 MiB超過の7件は例外。初版の異なる件名を100回の同値反復で隠せず、改版後は解消・再発を再計算した。
+
+### 組込と再現
+
+```swift
+let needs = try MeetingExtraction.reviewNeeds(
+    input, context: context, sourceRef: current.documentId,
+    currentRevision: current.revision, requiredPages: [1: current.summary],
+    requiredEdition: target.requiredRevision)
+```
+
+ホストが先に対象会議・業務ID・範囲・権限・現行版を確認する。上の1ページは例。許可した全ページを指定する。`needs.context` は呼出時の識別子と要求版。`needs.requiredPages` は調べた番号全体。`items[].evidence` はページ番号とスカラー範囲だけで、再読には同じ版の同じテキストが必要。次回も許可と版を確認して再計算する。件名や開催日の業務上の期待値、版表示と要求版の対応、受領・操作可否はホストが照合する。誤った原本の選定、未対応の見出し、同じ紙面に混在する別会議は解決しない。
+
+macOS arm64、Swift 6.4.4、Python 3.13。リポジトリ直下で [専用領域](../AGENTS.md) を用意し、次を実行する。
+
+```sh
+V=$(~/.local/bin/verify-tmp new) || exit 1
+~/.local/bin/verify-tmp run "$V" swift test -c release --jobs 1 --disable-automatic-resolution \
+  --build-system native --scratch-path "$V/tmp/build" --cache-path "$V/tmp/cache" --filter MeetingReviewNeedsTests
+~/.local/bin/verify-tmp run "$V" bash scripts/ci.sh ci
+```
+
+### 言語境界の判断
+
+[Node-API](https://nodejs.org/api/n-api.html#implications-of-abi-stability) は Node.js 間の互換性に利点がある。外部ライブラリまで保証せず、[UTF-8 取得](https://nodejs.org/api/n-api.html#napi_get_value_string_utf8)でバッファ不足なら切り詰め得る。[Swift の C 互換関数](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0495-cdecl.md)は Swift 6.3 から利用可能だが、文字列や配列を含む今回の構造は直接渡せない。バッファの所有と寿命、長さ、失敗時の解放、版ごとの配布が増える。ポインタに依存する同一プロセス呼出しに隔離の役割は持たせない。
+
+release CLI に [既存例](../examples/request.jsonl) を渡し、各行の末尾 LF を除いた要求・応答を数えた。UTF-8 で220・382バイト、UTF-16 で206・378単位。これは JSON を渡す場合のデータ量で、コピー回数や ABI の時間差を測った値ではない。既存 Swift ホストには新たな変換が不要。Node・C の直接利用先が特定されていないため両方とも見送り。共通計測は統合側に分ける。
+
 <a id="e12"></a>
 ## E12　技能の指示と根拠を別にする
 
