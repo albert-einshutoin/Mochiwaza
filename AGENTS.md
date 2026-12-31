@@ -9,7 +9,7 @@
 
 ## 単体の開発とCI
 
-この表と [scripts/ci.sh](scripts/ci.sh) が検査入口の正本。macOS 14+、Swift 6、Python 3.13、[検査依存](requirements-dev.txt)、actionlint 1.7.12 を用意する。[導入](README.md)・[配布準備](docs/distribution.md)・[合成例の比較](research/standalone.md)を参照。ホストのチェックアウト・認証・実データは不要。
+この表と [scripts/ci.sh](scripts/ci.sh) が検査入口の正本。macOS 14+、Swift 6、Python 3.13、[検査依存](requirements-dev.txt)、actionlint 1.7.12 を用意する。GitHub Actions は actionlint の導入前に Go 1.26.x を用意する。ローカルで actionlint が導入済みなら Go は不要。[導入](README.md)・[配布準備](docs/distribution.md)・[合成例の比較](research/standalone.md)を参照。ホストのチェックアウト・認証・実データは不要。
 
 | 目的 | リポジトリ直下での実行 |
 | --- | --- |
