@@ -1,0 +1,38 @@
+{
+  "sources": {
+    "kobe": "https://www.city.kobe.lg.jp/a38463/kenko/fukushi/koreshafukushi/am06/20200410.html",
+    "city": "https://www.city.kobe.lg.jp/a46210/shise/committee/hokenfukushikyoku/unkyo/index.html",
+    "digital": "https://www.digital.go.jp/councils/local-governments-common-standards/75e16507-ba43-4907-91aa-41950bea63aa",
+    "ycu": "https://www-user.yokohama-cu.ac.jp/~ynext/trial/irb_center/",
+    "izumi": "https://www.city.osaka-izumi.lg.jp/kakukano/kousitu/kikaku/6ji_soukei/dai_6_ji_soukei/sougoukeikakushingikai/22578.html",
+    "hs1": "https://assets.publishing.service.gov.uk/media/669e789849b9c0597fdb01fb/240327_HS2_Board_Minutes_Redacted.pdf#page=1",
+    "hs2": "https://assets.publishing.service.gov.uk/media/6627877d838212a903a7e57d/240131_HS2_Board_Minutes_Redacted.pdf#page=1",
+    "hs3": "https://assets.publishing.service.gov.uk/media/6a1830ac59fb7a60f827f454/251007_HS2_Board_Minutes_Redacted.pdf#page=1",
+    "hs4": "https://assets.publishing.service.gov.uk/media/6a1830cc050971fbebf3bbbc/251029_HS2_Board_Minutes_Redacted.pdf#page=1",
+    "hs5": "https://assets.publishing.service.gov.uk/media/6a18307fb95db968c8f3bbb7/250829_HS2_Board_Minutes_Redacted.pdf#page=1",
+    "nhs": "https://www.penninecare.nhs.uk/boardmeetings"
+  },
+  "columns": ["source", "language", "kind", "prefix", "literal", "expectedReview"],
+  "rows": [
+    ["kobe","ja","line","開催日：","2024年9月6日（金曜）","2024-09-06"],
+    ["kobe","ja","line","開催日：","2024年3月12日（火曜）","2024-03-12"],
+    ["kobe","ja","line","開催日：","2023年9月1日（金曜）","2023-09-01"],
+    ["kobe","ja","line","開催日：","2026年3年24日（火曜）","unreadable"],
+    ["kobe","ja","line","開催日：","2025年8年28日（木曜）","unreadable"],
+    ["kobe","ja","line","開催日：","2025年3年14日（金曜）","unreadable"],
+    ["city","ja","cell","開催日 ","2026年7月29日","2026-07-29"],
+    ["digital","ja","line","開催日：","令和7年（2025年）9月4日（木）","unreadable"],
+    ["ycu","ja","cell","開催日 ","4月11日(金)","unreadable"],
+    ["izumi","ja","line","更新日：","2025年12月08日","missing"],
+    ["hs1","en","line","Meeting date ","Wednesday, 27 March 2024","2024-03-27"],
+    ["hs2","en","line","Meeting date ","Wednesday, 31 January 2024","2024-01-31"],
+    ["hs3","en","line","Meeting date ","Tuesday, 07 October 2025","2025-10-07"],
+    ["hs4","en","line","Meeting date ","Wednesday, 29 October 2025","2025-10-29"],
+    ["hs5","en","line","Meeting date ","Friday, 29 August 2025","2025-08-29"],
+    ["nhs","en","cell","Meeting date ","Wednesday 4 February 2026","2026-02-04"],
+    ["nhs","en","cell","Meeting date ","Wednesday 4 March 2026","2026-03-04"],
+    ["nhs","en","cell","Meeting date ","Wednesday 6 May 2026","2026-05-06"],
+    ["nhs","en","cell","Meeting date ","Wednesday 1 July 2026","2026-07-01"],
+    ["nhs","en","cell","Meeting date ","Wednesday 2 September 2026","2026-09-02"]
+  ]
+}

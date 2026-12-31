@@ -1,0 +1,291 @@
+import Foundation
+
+enum MeetingExtraction: ProductKernel {
+    static func validateInput(_ input: Input) throws {
+        try input.validate()
+        try ProductWire.bound(input.pages.count <= input.pageBudget)
+        try ProductWire.require(Set(input.pages.map(\.page)).count == input.pages.count)
+    }
+
+    static func evaluate(_ input: Input) throws -> Output {
+        let labels = ["件名": "title", "Title": "title", "日付": "meetingDate",
+                      "Date": "meetingDate", "版": "revision", "Revision": "revision"]
+        var first: [String: Field] = [:]
+        var problems: [String: String] = [:]
+        let spaces = CharacterSet.whitespaces
+        for page in input.pages.sorted(by: { $0.page < $1.page }) {
+            let text = page.text.unicodeScalars
+            for line in text.split(whereSeparator: CharacterSet.newlines.contains) {
+                guard let colon = line.firstIndex(where: { $0 == ":" || $0 == "：" }),
+                      let field = labels[String(line[..<colon]).trimmingCharacters(in: spaces)] else { continue }
+                // v1 has one reason per field. Two distinct valid values prove a conflict permanently.
+                if problems[field] == "conflict" { continue }
+                var value = line[line.index(after: colon)...].drop(while: spaces.contains)
+                while let last = value.last, spaces.contains(last) { value.removeLast() }
+                // An exact repeat already passed the length and calendar checks. Keep both
+                // its first range and any unreadable observation made since then.
+                let previous = first[field]
+                if let previous, previous.value.unicodeScalars.elementsEqual(value) { continue }
+                let length = value.count
+                guard (1...256).contains(length),
+                      field != "meetingDate" || ProductWire.utc(String(value) + "T00:00:00Z") else {
+                    problems[field] = "unreadable"
+                    continue
+                }
+                if previous != nil {
+                    problems[field] = "conflict"
+                    continue
+                }
+                // Keep the page's original indices, including both scalars of CRLF.
+                let start = text.distance(from: text.startIndex, to: value.startIndex)
+                first[field] = Field(field: field, value: String(value), page: page.page, start: start, end: start + length)
+            }
+        }
+        var fields = [Field]()
+        var gaps = [Gap]()
+        for key in ["title", "meetingDate", "revision"] {
+            if let field = first[key], problems[key] == nil {
+                fields.append(field)
+            } else {
+                gaps.append(Gap(field: key, reason: problems[key] ?? "missing"))
+            }
+        }
+        let status = fields.isEmpty ? "abstain" : (gaps.isEmpty ? "complete" : "partial")
+        return Output(status: status, sourceRef: input.sourceRef, fields: fields, gaps: gaps)
+    }
+
+    static func verify(_ output: Output, for input: Input) throws {
+        guard output.sourceRef == input.sourceRef else { throw ProductFailure.denied }
+        // Check all page references before classifying an invalid range, as in v1.
+        let pages = try output.fields.map { field in
+            guard let page = input.pages.first(where: { $0.page == field.page }) else {
+                throw ProductFailure.denied
+            }
+            return page
+        }
+        // String equality folds canonical equivalents. Re-read the exact supplied scalar range.
+        for (field, page) in zip(output.fields, pages) {
+            try ProductWire.require(field.start >= 0 && field.end > field.start)
+            let text = page.text.unicodeScalars
+            guard let lower = text.index(text.startIndex, offsetBy: field.start, limitedBy: text.endIndex),
+                  let upper = text.index(lower, offsetBy: field.end - field.start, limitedBy: text.endIndex)
+            else { throw ProductFailure.invalid }
+            try ProductWire.require(text[lower..<upper].elementsEqual(field.value.unicodeScalars))
+        }
+        // A matching substring alone cannot prove its label or rule out a conflicting occurrence.
+        let expected = try evaluate(input)
+        try ProductWire.require(output == expected)
+    }
+}
+
+// The host supplies an independently selected, current source. Page numbers alone
+// cannot distinguish the original from a report pasted into the same page.
+extension MeetingExtraction {
+    static func validateSelection(_ input: Input, sourceRef: String, requiredPages: [Int: String]) throws {
+        try validateInput(input)
+        guard input.sourceRef.utf8.elementsEqual(sourceRef.utf8),
+              !requiredPages.isEmpty, input.pages.count == requiredPages.count else {
+            throw ProductFailure.denied
+        }
+        for page in input.pages {
+            guard let original = requiredPages[page.page] else { throw ProductFailure.denied }
+            guard page.text.utf8.elementsEqual(original.utf8) else { throw ProductFailure.stale }
+        }
+    }
+}
+
+extension ProductPort where P == MeetingExtraction {
+    func extractSelected(_ input: MeetingExtraction.Input, context: ProductContext,
+                         sourceRef: String, requiredPages: [Int: String]) throws -> MeetingExtraction.Output {
+        guard location == .local else { throw ProductFailure.denied }
+        try MeetingExtraction.validateSelection(input, sourceRef: sourceRef, requiredPages: requiredPages)
+        return try call(input, context: context)
+    }
+}
+
+// Optional, local review. The caller establishes a single meeting, authorization and
+// version independently. The v1 exchange still uses evaluate + verify unchanged.
+extension MeetingExtraction {
+    enum DateReview: Equatable, Sendable {
+        case candidate(iso: String, literal: String, page: Int, scalars: Range<Int>)
+        case missing, unreadable, conflict
+    }
+
+    static func reviewMeetingDate(_ input: Input, requiredPages: Set<Int>) throws -> DateReview {
+        try validateInput(input)
+        guard !requiredPages.isEmpty, Set(input.pages.map(\.page)) == requiredPages else {
+            throw ProductFailure.denied
+        }
+        _ = try ProductWire.encode(input)
+        var first: DateReview = .missing
+        var unreadable = false
+        for page in input.pages.sorted(by: { $0.page < $1.page }) {
+            let text = page.text.unicodeScalars
+            var table: (width: Int, column: Int, rows: Int, end: String.Index)?
+            for line in text.split(whereSeparator: CharacterSet.newlines.contains) {
+                var observed: Substring.UnicodeScalarView?
+                if line.contains("\t") {
+                    let cells = line.split(separator: "\t", maxSplits: 16, omittingEmptySubsequences: false)
+                    // The unsplit tail may hide another date column. Never accept a partial row.
+                    guard cells.count <= 16 else { unreadable = true; table = nil; continue }
+                    let names = cells.map { String($0).trimmingCharacters(in: .whitespaces) }
+                    // A schedule can span meetings. An ISO line elsewhere cannot fill
+                    // its blank month, select a row or resolve a merged date cell.
+                    // Still check any active date column for a stronger conflict.
+                    let schedule = scheduleHeader(names)
+                    if schedule != .none { unreadable = true }
+                    let columns = names.indices.filter { dateHeaders.contains(names[$0]) }
+                    if let column = columns.first {
+                        // Preserve an inline alias separated from its value by a tab.
+                        if column == 0, cells.count == 2, !otherHeaders.contains(names[1]),
+                           calendarDay(names[1]) != nil {
+                            if table?.rows == 0 { unreadable = true }
+                            table = nil
+                            observed = dateValue(line)
+                        } else {
+                            if table?.rows == 0 { unreadable = true }
+                            table = nil
+                            guard columns.count == 1, Set(names).count == names.count,
+                                  schedule == .known || names.allSatisfy({ dateHeaders.contains($0) || otherHeaders.contains($0) })
+                            else { unreadable = true; continue }
+                            table = (cells.count, column, 0, line.endIndex)
+                            continue
+                        }
+                    } else if let previous = table, dateValue(line) == nil {
+                        let separator = text[previous.end..<line.startIndex]
+                        guard cells.count == previous.width,
+                              separator.count == 1 || separator.elementsEqual("\r\n".unicodeScalars)
+                        else { unreadable = true; table = nil; continue }
+                        // A second record may belong to a different meeting, even on the same day.
+                        if previous.rows > 0 { unreadable = true }
+                        table = (previous.width, previous.column, previous.rows + 1, line.endIndex)
+                        observed = trimmed(cells[previous.column])
+                    }
+                }
+                if observed == nil {
+                    if table?.rows == 0 { unreadable = true }
+                    table = nil
+                    observed = dateValue(line)
+                }
+                guard let value = observed else { continue }
+                if case let .candidate(_, raw, _, _) = first, raw.unicodeScalars.elementsEqual(value) {
+                    continue
+                }
+                guard value.count <= 64, let iso = calendarDay(String(value)) else {
+                    unreadable = true
+                    continue
+                }
+                if case let .candidate(previous, _, _, _) = first {
+                    if previous != iso { return .conflict }
+                } else {
+                    let start = text.distance(from: text.startIndex, to: value.startIndex)
+                    first = .candidate(iso: iso, literal: String(value), page: page.page,
+                                       scalars: start..<(start + value.count))
+                }
+            }
+            if table?.rows == 0 { unreadable = true }
+        }
+        return unreadable ? .unreadable : first
+    }
+
+    private static let dateHeaders: Set<String> = ["開催日", "Meeting date", "Meeting Date"]
+    private enum ScheduleHeader { case none, ambiguous, known }
+
+    private static func scheduleHeader(_ names: [String]) -> ScheduleHeader {
+        var roles = Set<String>()
+        var ambiguous = false
+        for name in names where !dateHeaders.contains(name) && !otherHeaders.contains(name) {
+            let role: String
+            switch name.filter({ !$0.isWhitespace }) {
+            case "月": role = "月"
+            case "日": role = "日"
+            case "月日", "年月日": role = "月日"
+            case "曜", "曜日": role = "曜日"
+            case "日程", "会議日程": role = "日程"
+            default: ambiguous = true; continue
+            }
+            if !roles.insert(role).inserted { ambiguous = true }
+        }
+        let month = roles.contains("月"), day = roles.contains("日")
+        let combined = roles.contains("月日")
+        let weekday = roles.contains("曜日"), agenda = roles.contains("日程")
+        guard (month && day) || (combined && (weekday || agenda)) || (weekday && agenda)
+        else { return .none }
+        // Only a complete, unambiguous layout may contribute an explicit date to a conflict.
+        if ambiguous || month != day || (month && combined) { return .ambiguous }
+        return .known
+    }
+
+    private static let otherHeaders: Set<String> = [
+        "回", "会議名", "時刻", "開催時間", "会議資料", "議事録",
+        "Time", "Agenda", "Minutes", "Board papers", "Board Papers", "Released"
+    ]
+
+    private static func trimmed(_ cell: Substring.UnicodeScalarView) -> Substring.UnicodeScalarView {
+        let space = CharacterSet.whitespaces.contains
+        var value = cell.drop(while: space)
+        while let last = value.last, space(last) { value.removeLast() }
+        return value
+    }
+
+    private static func dateValue(_ line: Substring.UnicodeScalarView) -> Substring.UnicodeScalarView? {
+        let space = CharacterSet.whitespaces.contains
+        let body = line.drop(while: space)
+        for label in ["Date", "日付", "開催日", "Meeting date", "Meeting Date"]
+            where body.starts(with: label.unicodeScalars) {
+            let tail = body.dropFirst(label.unicodeScalars.count)
+            var value = tail.drop(while: space)
+            if value.first == ":" || value.first == "：" {
+                value = value.dropFirst().drop(while: space)
+            } else if label == "Date" || label == "日付" || (!tail.isEmpty && tail.startIndex == value.startIndex) {
+                return nil
+            }
+            return trimmed(value)
+        }
+        return nil
+    }
+
+    private static let months = ["January", "February", "March", "April", "May", "June",
+                                 "July", "August", "September", "October", "November", "December"]
+    private static let weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+
+    private static func calendarDay(_ raw: String) -> String? {
+        guard !raw.isEmpty, raw.utf8.count <= 64 else { return nil }
+        if raw.utf8.count == 10 && raw.contains("-") {
+            return ProductWire.utc(raw + "T00:00:00Z") ? raw : nil
+        }
+        let iso: String
+        let weekday: Int?
+        if raw.contains("年") {
+            guard let m = raw.wholeMatch(of: /([0-9]{4})年([0-9]{1,2})月([0-9]{1,2})日(?:（([日月火水木金土])(?:曜日?)?）)?/)
+            else { return nil }
+            iso = "\(m.1)-\(("0" + m.2).suffix(2))-\(("0" + m.3).suffix(2))"
+            weekday = m.4.flatMap { ["日", "月", "火", "水", "木", "金", "土"].firstIndex(of: String($0)) }
+        } else {
+            // Preserve empty components so repeated separators are not silently normalized.
+            let words = raw.split(separator: " ", omittingEmptySubsequences: false)
+            guard (3...4).contains(words.count) else { return nil }
+            let day = words[words.count - 3], year = words[words.count - 1]
+            guard (1...2).contains(day.utf8.count), day.utf8.allSatisfy({ (48...57).contains($0) }),
+                  year.utf8.count == 4, year.utf8.allSatisfy({ (48...57).contains($0) }),
+                  let month = months.firstIndex(of: String(words[words.count - 2])) else { return nil }
+            iso = "\(year)-\(("0" + String(month + 1)).suffix(2))-\(("0" + day).suffix(2))"
+            if words.count == 4 {
+                let name = words[0].last == "," ? words[0].dropLast() : words[0]
+                guard let index = weekdays.firstIndex(of: String(name)) else { return nil }
+                weekday = index
+            } else {
+                weekday = nil
+            }
+        }
+        let stamp = iso + "T00:00:00Z"
+        guard ProductWire.utc(stamp) else { return nil }
+        if let weekday {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = .gmt
+            guard let date = try? Date(stamp, strategy: .iso8601),
+                  calendar.component(.weekday, from: date) == weekday + 1 else { return nil }
+        }
+        return iso
+    }
+}

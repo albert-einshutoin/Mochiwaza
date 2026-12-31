@@ -1,0 +1,1 @@
+{"schema":"agents/extract_meeting/v1","requestId":"jp","scopeRef":"scope","workId":"work","revision":"v1","input":{"sourceRef":"pdf1","pageBudget":2,"pages":[{"page":1,"text":"件名:計画\n日付:2026-12-24\n版:3"}]}}
