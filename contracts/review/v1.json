@@ -1,0 +1,42 @@
+{
+  "skills": [
+    {"skill":"agents/review_meeting/v1","fields":["title","meetingDate","revision"],"dependencies":["agents/extract_meeting/v1"]},
+    {"skill":"agents/review_measures/v1","fields":["amount","quantity"],"dependencies":[]}
+  ],
+  "cases": [
+    {
+      "skill":"agents/review_meeting/v1",
+      "text":"Title:Plan\nDate:2026-12-24\nRevision:2",
+      "findings":[
+        {"field":"title","state":"observed","value":"Plan","evidence":[{"page":7,"start":6,"end":10}]},
+        {"field":"meetingDate","state":"observed","value":"2026-12-24","evidence":[{"page":7,"start":16,"end":26}]},
+        {"field":"revision","state":"observed","value":"2","evidence":[{"page":7,"start":36,"end":37}]}
+      ]
+    },
+    {
+      "skill":"agents/review_meeting/v1",
+      "text":"開催日：2026年12月25日",
+      "findings":[
+        {"field":"title","state":"missing","evidence":[]},
+        {"field":"meetingDate","state":"hint","value":"2026-12-25","evidence":[{"page":7,"start":4,"end":15}]},
+        {"field":"revision","state":"missing","evidence":[]}
+      ]
+    },
+    {
+      "skill":"agents/review_measures/v1",
+      "text":"Amount:1,200 USD\nQuantity:3 kg",
+      "findings":[
+        {"field":"amount","state":"observed","value":"1200 USD","evidence":[{"page":7,"start":7,"end":16}]},
+        {"field":"quantity","state":"observed","value":"3 kg","evidence":[{"page":7,"start":26,"end":30}]}
+      ]
+    },
+    {
+      "skill":"agents/review_measures/v1",
+      "text":"金額\t通貨\n1\t円\n2\t円",
+      "findings":[
+        {"field":"amount","state":"conflict","evidence":[{"page":7,"start":6,"end":9},{"page":7,"start":10,"end":13}]},
+        {"field":"quantity","state":"missing","evidence":[]}
+      ]
+    }
+  ]
+}
