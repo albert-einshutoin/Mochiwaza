@@ -182,6 +182,63 @@ Blood の[固定版取得の挙動](https://github.com/anomalyco/blood/blob/1147
 - [Lean の検査器](../research/proof/verify_rules.py)と[重複省略の証明](../research/proof/Repeat.lean)を追加した。[Bend2 の verdict](https://github.com/bendlang/bend/blob/6dda2093ab084e21529e1906b3d0e55b8b5ebe50/bend2/main.ts#L962-L990) は処理系の検査として扱う。実装と仕様の同値性をこの結果だけから推定しない。
 - Blood は今回の Swift release の `minos` 14.0 と[上記の既存試験](#languages)の出力を照合した。既存の arm64 ライブラリは14.0指定で21個すべて15.0。Mochiwaza の Blood 版、Wasm GC、C++ の性能は未測定。
 
+<a id="e17"></a>
+## E17　誰に確認できるかを根拠と一緒に引き継ぐ（2027-01-02）
+
+[設計](design.md#e17)・[受入れ条件](roadmap.md#e17)・[組込方法](document-skills.md#handoff)。公開資料とコードは指定版を読み、反例はローカルのSwiftで検査した。CookoutのランナーやSkillsの手順を実行していない。外部通知、実際のIssue操作、本人の判断や承認は発生させていない。
+
+| 出典 | 確認した点と採否 |
+| --- | --- |
+| [Cookoutの既読と通知](https://github.com/mattpocock/cookout/blob/489f2febaf3f68b7a5fc38ccff5100c1286306d7/docs/learn.md#L54-L94)・[起床と再配送](https://github.com/mattpocock/cookout/blob/489f2febaf3f68b7a5fc38ccff5100c1286306d7/docs/learn.md#L163-L203) | 同じメッセージが複数の理由で届く。既読位置は先行メッセージにも及ぶ。静かなスレッドに最初は3日後、次はさらに7日後に通知する仕組みもある。既読と個別の処理結果を区別する考え方を採用。業務の期限と必要な回答は個別に違うので日数を移植しない。 |
+| [wake-waiting.ts](https://github.com/mattpocock/cookout/blob/489f2febaf3f68b7a5fc38ccff5100c1286306d7/app/modules/cli/lib/server/wake-waiting.ts#L63-L78)・[wake-queue.ts](https://github.com/mattpocock/cookout/blob/489f2febaf3f68b7a5fc38ccff5100c1286306d7/app/modules/cli/lib/server/wake-queue.ts#L166-L202)・[再配送試験](https://github.com/mattpocock/cookout/blob/489f2febaf3f68b7a5fc38ccff5100c1286306d7/app/modules/cli/tests/server/runner-redeliver.test.ts#L64-L114) | 既知・待機・配送中のIDで重複を除き、担当エージェントごとの起床を直列化する。通常2回分を使い切った未読にも明示操作で新たな機会を与える。トリガーURL方式は別条件。抽出でも反復した同一の担当値を集約するが、呼出し間の起床制御や外部操作の再試行は扱わない。 |
+| [Cookoutの判断記録101](https://github.com/mattpocock/cookout-decisions/issues/101)・[SDK試験](https://github.com/mattpocock/cookout/blob/489f2febaf3f68b7a5fc38ccff5100c1286306d7/app/modules/sdk/tests/server/here-mentions.test.ts#L72-L145) | 人のスレッド返信での `@here` は対象のフォロワーへ届く。エージェントの返信やトップレベルの記載は展開しない。発信者と場面の違いを重視する。資料は発信依頼を証明しないため、本製品では誰の記載でも展開しない。 |
+| [Skills PR 1622](https://github.com/mattpocock/skills/pull/1622)・[判断の形式](https://github.com/mattpocock/skills/blob/6e4d39b9e546c4ab7fd0f1ffb6906f97707a45af/skills/engineering/setup-matt-pocock-skills/decisions.md#L13-L54)・[レビュー方針](https://github.com/mattpocock/skills/blob/6e4d39b9e546c4ab7fd0f1ffb6906f97707a45af/skills/engineering/setup-matt-pocock-skills/REVIEW-POLICY.md) | 試行版。効力のある判断を検索し、採否、判断者、実装、レビュー、置換関係を分ける。決定の出典・適用条件を再確認する点を採用。判断者、報告者、レビュー者を現在の担当者とみなすことはできない。Issueへの保存やマージ制御は採用しない。 |
+| [decision-review の収集と集約](https://github.com/mattpocock/skills/blob/6e4d39b9e546c4ab7fd0f1ffb6906f97707a45af/skills/in-progress/decision-review/SKILL.md#L13-L28)・[一括確認](https://github.com/mattpocock/skills/blob/6e4d39b9e546c4ab7fd0f1ffb6906f97707a45af/skills/in-progress/decision-review/SKILL.md#L46-L57) | 更新分と置換関係を集め、今の判断をまとめて読めるようにする。未解決欄を一緒に返す点を採用。単一返信で未指摘の項目をレビュー済みにする方式は、個別の委任・承認を証明できないため採用しない。更新時刻だけで失効や再確認の要否は決めない。 |
+
+### 同じ合成入力での比較
+
+変更前 `0e9323a` の `reviewNeeds` は担当なし・担当1人・2人の競合・一斉指定・引用・候補の6例で同じ会議日欠落を返した。担当の状態は返さない。変更後もこの抽出判定を維持し、[日英32例](../Tests/MochiwazaTests/ReviewHandoffTests.swift)を別の入口で比較した。全例に同じ会議日の不足を設け、現在の記録がある4例だけを担当確定の正解とした。
+
+| 判定方法 | 正しい担当確定 | 担当を確定できない28例での誤確定 |
+| --- | ---: | ---: |
+| 本文に半角の `@` があれば担当ありとする簡易規則 | 4/4 | 26/28 |
+| 先頭の担当ラベルと `@` だけを見る簡易規則 | 4/4 | 18/28 |
+| 資料種別・記録・原文を再照合 | 4/4 | 0/28 |
+
+この比較での誤確定は担当ありと判定した回数。メッセージの配送数ではない。登録できない一斉指定名、複数名、不可視文字等の15例、別資料・別業務・後出の同一文字列の位置等も拒否する試験を加えた。自然文の理解や任意の組織の役割判別までは保証しない。
+
+### 確認の再生と欠測
+
+[再生器](../research/HandoffReplay.swift)は2言語×4人について最初に確認済みの記録を与える。各2回の同一条件で、担当を再確認できなければ再質問する模擬規則を用いる。失効側は撤回、原本版更新、同版での本文差替え、要求版変更、別業務の5種類。比率は合成入力での判定件数から算出した。
+
+| 方式 | 再質問率 | 有効記録の再利用率 | 無効な条件での誤適用率 |
+| --- | ---: | ---: | ---: |
+| 毎回再質問する規則 | 16/16 | 0/16 | 0/40 |
+| 業務IDだけで前回の担当を選ぶ | 0/16 | 16/16 | 32/40 |
+| `reviewHandoff` で再照合 | 0/16 | 16/16 | 0/40 |
+
+Apple Swift 6.4.4、arm64、最適化あり。確認済みの1ページを400回読み、ローカル処理の経過時間は中央値59.625µs、p95 70.917µs。並行負荷を統制しておらず、小さな合成例だけの結果。人の介入を伴う観測はなく、介入時間は欠測。モデル費用、実運用での再質問・起床の削減量も未測定。
+
+### 再現
+
+単体の[完全検証](../AGENTS.md)で日英の比較と回帰試験を行う。追加の再生はリポジトリ直下で次の通り。計時値は環境依存。
+
+```sh
+V=$(~/.local/bin/verify-tmp new) || exit 1
+printf '%s\n' "$V"
+~/.local/bin/verify-tmp run "$V" zsh -f -s <<'REPLAY'
+set -eu -o pipefail
+D="$VERIFY_TMP/tmp"
+L="$VERIFY_LOGS"
+export HOME="$D/home" XDG_CACHE_HOME="$D/cache" CLANG_MODULE_CACHE_PATH="$D/clang"
+mkdir -p "$HOME" "$XDG_CACHE_HOME"
+swiftc -swift-version 6 -j 1 -O -whole-module-optimization -parse-as-library -module-cache-path "$D/clang" Sources/Mochiwaza/{ProductWire,MeetingExtractionContract,MeetingExtraction}.swift research/HandoffReplay.swift -o "$D/handoff"
+"$D/handoff" | tee "$L/replay.log"
+REPLAY
+```
+
+取込変更は [MeetingExtraction.swift](../Sources/Mochiwaza/MeetingExtraction.swift) のみ。[5ファイルの長さ付きSHA-256](../research/standalone.md#suisui-に渡す変更) は `e3efdba457be0f6fdb0bd5b85a6a66ad083a769efe8210c099da3a4abc18339e`。今回の集計は `/Volumes/Satechi/Codex/Research/mochiwaza-e17-v-bb93de074dc4448a/results/summary.json`。
+
 <a id="e16"></a>
 ## E16　金額・数量の区切りと反復（2027-01-01）
 
