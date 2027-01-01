@@ -182,6 +182,29 @@ Blood の[固定版取得の挙動](https://github.com/anomalyco/blood/blob/1147
 - [Lean の検査器](../research/proof/verify_rules.py)と[重複省略の証明](../research/proof/Repeat.lean)を追加した。[Bend2 の verdict](https://github.com/bendlang/bend/blob/6dda2093ab084e21529e1906b3d0e55b8b5ebe50/bend2/main.ts#L962-L990) は処理系の検査として扱う。実装と仕様の同値性をこの結果だけから推定しない。
 - Blood は今回の Swift release の `minos` 14.0 と[上記の既存試験](#languages)の出力を照合した。既存の arm64 ライブラリは14.0指定で21個すべて15.0。Mochiwaza の Blood 版、Wasm GC、C++ の性能は未測定。
 
+<a id="e16"></a>
+## E16　金額・数量の区切りと反復（2027-01-01）
+
+[設計](design.md#e16)・[撤回条件](roadmap.md#e16)・[Swiftの再現試験](../Tests/MochiwazaTests/MeetingMeasuresTests.swift)
+
+変更前 `513c9de` と変更後で [E15](#e15) と同じ取込対象の3つのSwiftファイルを独立にコンパイルした。1件ごとに1ページ、予算1で `MeetingExtraction.measures` を呼んだ。辞書全体または `invalid` が事前の期待と一致した件数。Apple Swift 6.4.4、arm64、1ジョブ。試験入力はすべて合成した。
+
+| 条件 | 変更前 | 変更後 |
+| --- | ---: | ---: |
+| 数と単位の間に空白、または表の隣接セル | 80/80 | 80/80 |
+| 空白なし、または同じ正規化値を空白なしで再掲 | 0/80 | 80/80 |
+| 不正な数と、既に検出できていた不正・矛盾の再掲 | 450/450 | 450/450 |
+| ラベルだけの再掲、または別セルに再掲 | 0/30 | 30/30 |
+| 合計 | 530/640 | 640/640 |
+
+**追加の反例**　初回修正後も、`Amount:1,234 JPY` の次行に `Quantity:2kg\t金額:bad` 等を置くと、辞書は拒否するが、登録技能では数量だけが未読で金額は確定扱いのままだった。単一の行形式を選ぶ前に全セルを調べるよう変更し、4例すべてで両欄が未読になった。別行の正常な数量を残す例、CRLF・絵文字・結合文字の後の根拠、直結した異値が不正な再掲より優先して矛盾になる例も確認した。
+
+**別の数値での検査**　修正後に新たに1〜18桁の数を使った。文字列 `987654321876543219` の先頭から各桁数を取り、整数部を3桁ずつカンマで区切り、`.007900` を付けた。英語ラベル、全角コロン、単位10種、間隔2種（なし・全角空白）で360例。期待値は元の数字列に `.0079` と単位を付け、円のみJPYにそろえた。正常360例は180件から360件に改善。各例の整数部の右から2桁の前にだけカンマを置く、単位末尾にX、数末尾にe1、同じ欄に小数部 `.008` の異値を追記、の4変種は両版で1,440件すべて拒否した。未知の実帳票に対する精度や外部台帳での照合成績は未測定。
+
+**再検査**　[専用一時領域](../AGENTS.md)の `verify-tmp run` 内で `swift test -c release --jobs 1 --disable-automatic-resolution --build-system native --scratch-path "$VERIFY_TMP/tmp/build" --cache-path "$VERIFY_TMP/tmp/cache" --filter MeetingMeasuresTests` を実行する。`testGroupedNumbersWithExplicitUnits` が上表640例、`testCompactLiteralKeepsItsRangeAndConflictingDuplicate` が位置と混在の検査。追加の数値は上記の組合せで別途比較した。[前回の固定44資料](#e15)は登録技能の全88欄の根拠を含む照合値が一致し、有効35値を保持した。
+
+取込対象の変更は `MeetingExtraction.swift` のみ。[5ファイルの長さ付きSHA-256](../research/standalone.md#suisui-に渡す変更)は `6c611c4e4e893dfdc2c0ae1968516a81d36fd616b2cfb4deb54bf47ddff4c822`。集計は `/Volumes/Satechi/Codex/Research/mochiwaza-e16-v-0762132165c14ea0/results/summary.json`。
+
 <a id="e15"></a>
 ## E15　金額・数量を取込対象だけで抽出する（2027-01-01）
 

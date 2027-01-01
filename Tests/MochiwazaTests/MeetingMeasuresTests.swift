@@ -18,6 +18,75 @@ final class MeetingMeasuresTests: XCTestCase {
         XCTAssertEqual(try M.measures(input("Title:Meeting\nRevision:1")), [:])
     }
 
+    func testGroupedNumbersWithExplicitUnits() throws {
+        let fields = [("amount", "金額", "Amount", "Currency", ["JPY", "円", "USD", "EUR"]),
+                      ("quantity", "数量", "Quantity", "Unit", ["個", "pcs", "g", "kg", "m", "cm"])]
+        let numbers = [("1,234", "1234"), ("78,901,234.5600", "78901234.56"),
+                       ("123,456,789,012,345,678.000001", "123456789012345678.000001"),
+                       ("0.000010", "0.00001")]
+        let invalid = ["0,001", "01,234", "1,23", "1,,234", "1,234,", "1,234,56", "1,2345",
+                       "1234,567", ",123", "1.234,56", "1,234.", "1,234.1234567",
+                       "1,234,567,890,123,456,789", "1 234", "1e3", "１２３", "1，234", "+1,234", "-1,234", "1.23.4"]
+        for (field, ja, en, header, units) in fields {
+            for unit in units {
+                for (literal, normalized) in numbers {
+                    let expected = [field: normalized + " " + (unit == "円" ? "JPY" : unit)]
+                    let compact = "\(ja)：\(literal)\(unit)"
+                    for text in ["\(ja):\(literal) \(unit)", "\(en)\t\(header)\r\n\(literal)\t\(unit)",
+                                 compact, "\(en):\(normalized) \(unit)\r\n\(compact)"] {
+                        XCTAssertEqual(try M.measures(input(text)), expected, text)
+                    }
+                }
+                for literal in invalid {
+                    for gap in [" ", ""] {
+                        let text = "\(ja):\(literal)\(gap)\(unit)"
+                        XCTAssertThrowsError(try M.measures(input(text)), text) {
+                            XCTAssertEqual($0 as? ProductFailure, .invalid)
+                        }
+                    }
+                }
+                let first = "\(en):1,234 \(unit)"
+                for next in ["\(ja)：1,235 \(unit)", "\(ja):1,23 \(unit)", "\(ja):1,235\(unit)",
+                             "\(ja):", "\(ja)\t\(header)\n1,235\t\(unit)", ja,
+                             "Note\t\(ja):1,235 \(unit)", "Note\t\(ja):1,23 \(unit)"] {
+                    XCTAssertThrowsError(try M.measures(input(first + "\n" + next)), next) {
+                        XCTAssertEqual($0 as? ProductFailure, .invalid)
+                    }
+                }
+            }
+        }
+    }
+
+    func testCompactLiteralKeepsItsRangeAndConflictingDuplicate() throws {
+        let prefix = "📎e\u{301}\r\n金額："
+        let literal = "1,234.50円"
+        let text = prefix + literal + "\nAmount:1234.5 JPY\n数量:2kg"
+        func review(_ body: String) throws -> SkillCatalog.Review {
+            let doc = try SkillCatalog.Selection(workId: "w", scopeRef: "s", sourceRef: "source",
+                revision: "r", converter: "text", pages: [.init(1, body)])
+            return try SkillCatalog().run(SkillCatalog.Skill.measures.builtin, on: doc)
+        }
+        let valid = try review(text).artifact.findings
+        XCTAssertEqual(valid.map(\.value), ["1234.5 JPY", "2 kg"])
+        let start = prefix.unicodeScalars.count
+        XCTAssertEqual(valid[0].evidence, [.init(page: 1, start: start, end: start + literal.unicodeScalars.count)])
+        let changed = try review(text + "\nAmount:?\n金額:1,235円").artifact.findings
+        XCTAssertEqual(changed.map(\.state), [.conflict, .observed])
+        XCTAssertEqual(changed[0].evidence.count, 2)
+        XCTAssertEqual(changed[0].evidence.first, valid[0].evidence.first)
+        let hidden = try review(text + "\nNotes\t金額：1,23円").artifact.findings
+        XCTAssertEqual(hidden.map(\.state), [.unreadable, .observed])
+        XCTAssertNil(hidden[0].value)
+        XCTAssertEqual(hidden[1].value, "2 kg")
+        for mixed in ["Quantity:2kg\t金額:bad", "数量:3 個\tAmount", "Quantity:2kg\t金額:1,235 円",
+                      "Quantity:2kg\t金額:1,234 円"] {
+            let body = "Amount:1,234 JPY\n" + mixed
+            XCTAssertEqual(try review(body).artifact.findings.map(\.state), [.unreadable, .unreadable])
+            XCTAssertThrowsError(try M.measures(input(body)))
+        }
+        XCTAssertEqual(try M.measures(input("Amount:\t1,234\tJPY")), ["amount": "1234 JPY"])
+    }
+
     func testAmbiguityIsNotOmissionAndCatalogRetainsEvidence() throws {
         let prefix = "📎e\u{301}\r\n金額\t通貨\t数量\t単位\r\n"
         let row = "1,200\t円\t2.00\tkg"
