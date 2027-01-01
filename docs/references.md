@@ -182,6 +182,77 @@ Blood の[固定版取得の挙動](https://github.com/anomalyco/blood/blob/1147
 - [Lean の検査器](../research/proof/verify_rules.py)と[重複省略の証明](../research/proof/Repeat.lean)を追加した。[Bend2 の verdict](https://github.com/bendlang/bend/blob/6dda2093ab084e21529e1906b3d0e55b8b5ebe50/bend2/main.ts#L962-L990) は処理系の検査として扱う。実装と仕様の同値性をこの結果だけから推定しない。
 - Blood は今回の Swift release の `minos` 14.0 と[上記の既存試験](#languages)の出力を照合した。既存の arm64 ライブラリは14.0指定で21個すべて15.0。Mochiwaza の Blood 版、Wasm GC、C++ の性能は未測定。
 
+<a id="e15"></a>
+## E15　金額・数量を取込対象だけで抽出する（2027-01-01）
+
+[設計](design.md#e15)・[取込条件](roadmap.md#e15)・[利用時の確認](document-skills.md#取込先の内部swiftから値を読む)・[境界試験](../Tests/MochiwazaTests/MeetingMeasuresTests.swift)
+
+**比較**　10業種の合成入力 `suisui-industries-v-415302f68fc84199/cases.json`（SHA-256 `3122cd52ea5c3c2875841cbda2efc0ea11855f977da105d43feb09b8566c4b2a`）を使用。調査記録 `results/review.md`・`matrix.md` の表紙だけの誤完了、別注文の同額、異なる単位、受領票の再配信を踏まえ、1回の呼出しを資料1点に限定した。30行の `docs` の各文字列を独立した1ページとして同じ順で渡した。建設の表紙と追補もこの読取り比較では別々に投入。必要ページ・版と全文の拘束は別の単体試験で検査した。業種名・期待値・採点器を抽出には使わない。
+
+- 変更前の `f029423` では取込3ソースだけでコンパイルすると `MeetingExtraction` に `measures` がなかった。新入口は44資料すべてで単体技能の `observed` のみを残した辞書と一致。24資料に計35個の値、20資料は空辞書。欠落は計53欄。登録技能の88欄は根拠位置を含むソート済みキーのJSONが変更前後でバイト一致した。これは照合試験であり、独立した業務正解に対する30件の完結率を測っていない。
+- 別の反例 `Amount\tCurrency\n1\tUSD\n2\n3\tUSD` では、タブのない行で表を正常終了し、先頭の `1 USD` を確定していた。修正後は単体技能で `2` の位置と先行値の根拠を保ち `unreadable`、辞書では `invalid`。中断後の行を旧見出しで読まず、独立した数量の明示値は単体技能に残る。空行を挟む数や注記とは区別した。既存の交換先がこの例に先頭額を返す場合、再計算との不一致で拒否する。
+- [5ファイルの順](../research/standalone.md#suisui-に渡す変更)での長さ付きSHA-256は `8d44427c18487314fa6a9ce57d2d1cdf2cebb74d229b7e9e600e641658fc4dba`。変更は `MeetingExtraction.swift` だけ。集計は `/Volumes/Satechi/Codex/Research/mochiwaza-e15-v-6018b1bca5634ed3/results/summary.json`。
+
+**再現**　Apple Swift 6.4.4、arm64。通常の[完全検証](../AGENTS.md)は固定入力不要。追加の比較は同じ入力がある環境で行う。以下は単体技能の変更前の照合値を使用する。別のJSON符号化実装では構造とスカラー位置も比較する。
+
+```sh
+V=$(~/.local/bin/verify-tmp new) || exit 1
+printf '%s\n' "$V"
+~/.local/bin/verify-tmp run "$V" zsh -f -s <<'REPLAY'
+set -eu -o pipefail
+export D="$VERIFY_TMP/tmp" L="$VERIFY_LOGS"
+export FIX="/Volumes/Satechi/Codex/Research/suisui-industries-v-415302f68fc84199"
+export HOME="$D/home" XDG_CACHE_HOME="$D/cache" CLANG_MODULE_CACHE_PATH="$D/clang"
+mkdir -p "$HOME" "$XDG_CACHE_HOME"
+swiftc -j 1 -swift-version 6 -parse-as-library -module-cache-path "$D/clang" -whole-module-optimization Sources/Mochiwaza/{ProductWire,MeetingExtractionContract,MeetingExtraction}.swift - -o "$D/measures" <<'PROBE'
+import Foundation
+@main enum Probe {
+    struct Case: Decodable { let docs: [String] }
+    static func main() throws {
+        let cases = try JSONDecoder().decode([Case].self, from: FileHandle.standardInput.readDataToEndOfFile())
+        let results = try cases.map { sample in
+            try sample.docs.enumerated().map { i, text in
+                try MeetingExtraction.measures(.init(sourceRef: "source-\(i)", pageBudget: 1, pages: [.init(page: 1, text: text)]))
+            }
+        }
+        FileHandle.standardOutput.write(try JSONEncoder().encode(results))
+    }
+}
+PROBE
+"$D/measures" < "$FIX/cases.json" > "$L/embedded.json"
+swiftc -j 1 -swift-version 6 -parse-as-library -module-cache-path "$D/clang" -whole-module-optimization Sources/Mochiwaza/*.swift - -o "$D/catalog" <<'PROBE'
+import Foundation
+@main enum Probe {
+    struct Case: Decodable { let docs: [String] }
+    static func main() throws {
+        let cases = try JSONDecoder().decode([Case].self, from: FileHandle.standardInput.readDataToEndOfFile())
+        let results = try cases.map { sample in
+            try sample.docs.enumerated().map { i, text in
+                let selected = try SkillCatalog.Selection(workId:"work",scopeRef:"scope",sourceRef:"source-\(i)",revision:"1",converter:"text",pages:[.init(1,text)])
+                return try SkillCatalog().run(SkillCatalog.Skill.measures.builtin, on: selected).artifact.findings
+            }
+        }
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.sortedKeys]
+        FileHandle.standardOutput.write(try enc.encode(results))
+    }
+}
+PROBE
+"$D/catalog" < "$FIX/cases.json" > "$L/current.json"
+printf '%s  %s\n' e6e312c98d5a405de4e2c454aa36fe8a7ec50875bc8c632c1d46f201931ace97 "$L/current.json" | shasum -a 256 -c -
+python3 -I -B - <<'PY'
+import os,json
+from pathlib import Path
+logs=Path(os.environ['L'])
+catalog=json.loads((logs/'current.json').read_text())
+embedded=json.loads((logs/'embedded.json').read_text())
+expected=[[{f['field']:f['value'] for f in readings if f['state']=='observed'} for readings in documents] for documents in catalog]
+assert expected==embedded
+print('cases',len(embedded),'documents',sum(map(len,embedded)), 'nonempty',sum(bool(m) for c in embedded for m in c),'values',sum(len(m) for c in embedded for m in c))
+PY
+REPLAY
+```
+
 <a id="e14"></a>
 ## E14　技能の交換と複数資料の再確認（2027-01-01）
 

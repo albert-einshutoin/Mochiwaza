@@ -164,7 +164,12 @@ public struct SkillCatalog: Sendable {
         let findings: [Finding]
         switch request.provider.skill {
         case .meeting: findings = try meeting(document)
-        case .measures: findings = measures(document.pages)
+        case .measures:
+            findings = try MeetingExtraction.measureReadings(document.input).map { field, reading in
+                let state = try findingState(reading.reason)
+                return Finding(field: field, state: state, value: reading.value,
+                               evidence: spans(reading.evidence), withheld: reading.withheld)
+            }
         }
         return Artifact(provider: request.provider, workId: document.workId, scopeRef: document.scopeRef,
                         sourceRef: document.sourceRef, revision: document.revision, converter: document.converter,
@@ -228,6 +233,16 @@ public struct SkillCatalog: Sendable {
         }
     }
 
+    private static func findingState(_ reason: MeetingExtraction.ReviewItem.Reason?) throws -> Finding.State {
+        guard let reason else { return .observed }
+        guard let state = Finding.State(rawValue: reason.rawValue) else { throw ProductFailure.invalid }
+        return state
+    }
+
+    private static func spans(_ evidence: [MeetingExtraction.ReviewEvidence]) -> [Span] {
+        evidence.map { Span(page: $0.page, start: $0.scalars.lowerBound, end: $0.scalars.upperBound) }
+    }
+
     private static func meeting(_ document: Selection) throws -> [Finding] {
         let input = document.input
         let context = ProductContext(requestId: "review", scopeRef: document.scopeRef,
@@ -241,10 +256,8 @@ public struct SkillCatalog: Sendable {
                     return Finding(field: field, state: .hint, value: iso,
                                    evidence: [.init(page: page, start: range.lowerBound, end: range.upperBound)])
                 }
-                guard let reason = Finding.State(rawValue: item.reason.rawValue) else { throw ProductFailure.invalid }
-                var evidence = item.evidence.map {
-                    Span(page: $0.page, start: $0.scalars.lowerBound, end: $0.scalars.upperBound)
-                }
+                let reason = try findingState(item.reason)
+                var evidence = spans(item.evidence)
                 var withheld: String?
                 if reason == .unreadable {
                     if field == "meetingDate", case let .candidate(iso, _, page, range) = review.date.first {
