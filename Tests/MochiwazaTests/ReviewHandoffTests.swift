@@ -125,4 +125,65 @@ final class ReviewHandoffTests: XCTestCase {
             }
         }
     }
+
+    func testRestoredQuotationOrCandidateCannotBecomeAnAssignment() throws {
+        // Simulate the host's saved envelope in memory. The stored display result
+        // is deliberately false and must never be fed back as an assignment.
+        struct Saved: Codable {
+            let kind, text, displayedOwner, revision: String
+        }
+        for kind in ["quotation", "candidate"] {
+            let original = Saved(kind: kind, text: "Owner: @alice", displayedOwner: "alice", revision: "r1")
+            let saved = try JSONEncoder().encode(original)
+            let restored = try JSONDecoder().decode(Saved.self, from: saved)
+            let doc = document(restored.text)
+            let source: M.HandoffSource = restored.kind == "quotation" ? .quotation : .candidate
+            let result = try handoff(doc, source, nil)
+            XCTAssertEqual(restored.displayedOwner, "alice")
+            XCTAssertEqual(result.source, source)
+            XCTAssertEqual(result.owner, .unverified)
+            XCTAssertEqual(result.needs.items.first?.reason, .missing)
+            XCTAssertEqual(result.evidence, [.init(page: 7, scalars: 7..<13)])
+
+            let forged = M.OwnerAssignment(context: context, input: doc, personID: restored.displayedOwner,
+                evidence: .init(page: 7, scalars: 7..<13))
+            XCTAssertThrowsError(try handoff(doc, source, forged)) {
+                XCTAssertEqual($0 as? ProductFailure, .denied)
+            }
+        }
+    }
+
+    func testRestoredAssignmentRejectsMovedEvidenceAndChangedRevision() throws {
+        struct Saved: Codable {
+            let originalText, personID, revision: String
+            let page, start, end: Int
+        }
+        let saved = Saved(originalText: "Owner: @alice", personID: "alice", revision: "r1",
+                          page: 7, start: 7, end: 13)
+        let restored = try JSONDecoder().decode(Saved.self, from: JSONEncoder().encode(saved))
+        let original = document(restored.originalText)
+        let savedContext = ProductContext(requestId: "first", scopeRef: "scope", workId: "work",
+                                          revision: restored.revision)
+        let record = M.OwnerAssignment(context: savedContext, input: original, personID: restored.personID,
+            evidence: .init(page: restored.page, scalars: restored.start..<restored.end))
+        XCTAssertEqual(try handoff(original, .assignment, record).owner, .confirmed("alice"))
+
+        // The literal is unchanged but shifted by an emoji and CRLF. The old
+        // snapshot and scalar location cannot be reused for the current page.
+        let moved = document("📎\r\n" + restored.originalText)
+        XCTAssertThrowsError(try handoff(moved, .assignment, record)) {
+            XCTAssertEqual($0 as? ProductFailure, .stale)
+        }
+        let changedContext = ProductContext(requestId: "next", scopeRef: "scope", workId: "work", revision: "r2")
+        XCTAssertThrowsError(try M.reviewHandoff(original, context: changedContext, sourceRef: "doc",
+            currentRevision: "r2", requiredPages: [2: "Title: Plan\nRevision: 2", 7: restored.originalText],
+            requiredEdition: "2", source: .assignment, assignment: record)) {
+                XCTAssertEqual($0 as? ProductFailure, .stale)
+            }
+        let wrongRange = M.OwnerAssignment(context: savedContext, input: original, personID: restored.personID,
+            evidence: .init(page: restored.page, scalars: (restored.start + 1)..<(restored.end + 1)))
+        XCTAssertThrowsError(try handoff(original, .assignment, wrongRange)) {
+            XCTAssertEqual($0 as? ProductFailure, .denied)
+        }
+    }
 }

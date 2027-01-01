@@ -67,6 +67,7 @@ let result = try MeetingExtraction.reviewHandoff(
 - `result.needs` は従来の `reviewNeeds` と同じ業務・範囲・原本版、資料ID、必要ページ番号、未解決欄の理由と位置。`result.source` は入力の種別。`result.evidence` は担当欄のページと0始まりのUnicodeスカラー半開区間。未確認の名前は値として返さない。
 - `currentAssignment` は通常 `nil`。担当指定資料でホストが独立に個人と担当の有効性を確認したときだけ、確認時点の `MeetingExtraction.OwnerAssignment(context: savedContext, input: savedInput, personID: verifiedID, evidence: savedRange)` を渡す。`savedRange` は `MeetingExtraction.ReviewEvidence(page: 1, scalars: 7..<13)` 等。例えば先頭行 `Owner: @alice` なら範囲は `@alice`、個人IDは `alice`。名簿、権限、担当変更・取消の照会はホスト側。撤回時は記録を渡さない。現在の本文で以前の記録を作り直すと差替えを検出できない。
 - `result.owner` は該当行なし `.missing`、空欄や不正な値 `.unreadable`、有効な異値 `.conflict`、未確認または要求版を満たさない場合 `.unverified`、照合済み `.confirmed(personID)`。最後の状態だけが個人の確認先を持つ。受領、連絡、承認、業務の完結は示さない。担当が分かっても `needs.items` は解消されない。
+- 保存結果の再読では、ホストは保存した資料種別を維持し、表示用の担当名や以前の `.confirmed` を現在の担当記録として復元しない。独立に確認済みの記録と現在の原文を改めて渡す。`source` の真正性と担当記録の失効は呼出し側の責務で、文字列の保存・復号だけでは確認済みにならない。[保存・再読の合成試験](../Tests/MochiwazaTests/ReviewHandoffTests.swift)はホストの永続化実装の保証ではない。
 - 明示行は `担当` または `Owner`、半角か全角のコロン、任意の半角 `@` と個人ID。IDはASCII英数字で始まり、以後は英数字・ハイフン・下線、全体で1〜64バイト。大文字小文字を区別して照合する。一斉通知に使われ得る `here`、`all`、`everyone`、`channel`、`thread`、`team`、`group`、`room` は大小を問わず不可。未知の役割名、自由文、入れ子の引用や複数対象は自動判別できない。混在を分離できない資料には担当記録を結び付けない。
 - 確認済みの記録は依頼の再試行で `requestId` だけが変わっても再照合できる。別種別への持込み、別業務・範囲・資料・ページ、確定候補と違うIDや初出位置は `denied`、原本版や本文の差は `stale`、不正な記録IDは `invalid`。エラー時は古い結果を使わない。[試験](../Tests/MochiwazaTests/ReviewHandoffTests.swift)を参照。
 
