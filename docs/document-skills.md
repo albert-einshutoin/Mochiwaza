@@ -1,0 +1,51 @@
+# 選択資料の再確認用 Swift API
+
+[設計](design.md#e14) · [採否と再評価](roadmap.md#e14) · [測定手順](references.md#e14) · [技能定義と適合例](../contracts/review/v1.json) · [公開API例](../README.md#review-multiple-documents-in-swift)
+
+## 技能と処理先
+
+[SkillCatalog](../Sources/Mochiwaza/SkillCatalog.swift) はホストが1件の対象について許可した資料を扱う。実行に必要なのは Swift と Foundation。組込の再確認専用で、CLI の [会議抽出](contract.md) は従来通り1操作。ファイル探索、原本取得、汎用OCR、モデル起動、外部操作、承認、永続化は行わない。
+
+| 技能の契約ID | フィールド順 | 依存する操作 |
+| --- | --- | --- |
+| `agents/review_meeting/v1` | `title`, `meetingDate`, `revision` | `agents/extract_meeting/v1` |
+| `agents/review_measures/v1` | `amount`, `quantity` | なし |
+
+`Skill.allCases` が定義。内蔵処理先は各技能の `.builtin`、実装版は `Product.version`。別実装はホストが信頼するローカルコードに限り、技能・実装ID・実装版を固定して登録する。`search(field:)` はフィールド名で検索し、技能ID・実装ID・実装版の順に列挙する。自動選択しない。次は適合確認用に内蔵規則を呼び戻す例。
+
+```swift
+import Foundation
+import Mochiwaza
+
+func inspect(_ approved: SkillCatalog.Selection) throws -> SkillCatalog.Review {
+    var catalog = SkillCatalog()
+    let provider = SkillCatalog.Provider(skill: .measures, id: "local-check", version: "1")
+    try catalog.register(provider, dependencies: []) { request in
+        try JSONEncoder().encode(SkillCatalog.reference(request))
+    }
+    guard catalog.search(field: "amount").contains(provider) else { throw CocoaError(.featureUnsupported) }
+    return try catalog.run(provider, on: approved)
+}
+```
+
+登録上限は内蔵を除く16件。依存する操作版の不一致、予約名 `builtin`、登録の重複、未登録版を拒否。依存宣言は実装ファイルの真正性を証明しない。コードの選別、隔離、取消、時間・費用上限はホストが担う。クロージャは同一プロセスで実行され、無害性を強制するサンドボックスはない。未承認のコード、資料内の命令やモデル出力を処理先として登録しない。
+
+## 交換と根拠の契約
+
+1. ホストが1対象を決め、`Selection(workId:scopeRef:sourceRef:revision:converter:pages:)` に現在の業務・範囲・資料・原本に結び付いた要求版・変換器の版付き識別子と許可済みの全ページを指定する。識別子は空白を除く表示可能ASCII 1〜256バイト。ページは1〜64件、番号1〜10,000で重複不可、各65,536スカラー以下。空ページは認める。ページの順序だけを揃える。
+2. 変換器やOCRの候補がある場合は独立に確定した `approved` に対し `catalog.run(provider, on: approved, converted: candidate)` を使う。照合だけなら `try approved.check(candidate)`。範囲・版・ページ集合・復号した本文のUTF-8を比較する。候補自身から正本を作れば保証は失われる。原画像やセルと文字列の対応はホストが検証する。
+3. 交換先は `Request` の `provider`（`skill`, `id`, `version`）と `selection`（上記の識別子と `pages` の `page`, `text`）を受け取り、UTF-8 JSON の `Artifact` を1件返す。トップレベルは `provider`, `workId`, `scopeRef`, `sourceRef`, `revision`, `converter`, 昇順のページ番号配列 `pages`, 技能の順序通りの `findings`。各欄は `field`, `state`, 任意の `value`, `evidence`。空値はキーを省略し、null は使わない。要求・応答は各1 MiB以内。未知・重複キー、理由・順序・位置の差、根拠の欠落は拒否する。独立に再計算した結果と照合し、誤応答を内蔵結果で代替しない。
+4. 各根拠は `page` と Unicode スカラーの半開区間 `[start,end)`。CRLFの2文字、結合文字と絵文字を保持する。`review.checkEvidence(field:index:page:range:unit:quote:on:)` は現在の資料を再照合し、0起点の根拠番号、位置の単位（`.unicodeScalar`、`.utf8`、`.utf16`）と原文の両方を検査する。同値の別欄を受け入れない。
+
+## 読取りの範囲
+
+- 会議は元の件名・日付・版に[日付の追加確認](design.md#e9)を併用する。通常欄で読めない日付に別表記の候補だけが残れば `hint` とし、正規化したISO日付と原文位置を分ける。書式上の読取りを示す `observed` も意味・受領・支払の確定ではない。
+- [金額と数量](../Sources/Mochiwaza/MeasureExtraction.swift) は同じ1対象の明示値に限定。行形式は `金額:1200 円`、`Quantity:1.50 kg` のようにラベル、半角か全角コロン、数、空白、単位。表はタブ区切りで `金額/通貨` または `Amount/Currency`、`数量/単位` または `Quantity/Unit` の隣接する対を1組か2組。見出しと行は同じページで連続し、明示した単位を必要とする。根拠は数から単位の終端まで。空欄や列ずれを隣の値で補わない。単一明細の集計、合計額の推定、結合セルの復元は行わない。
+- 数はASCII非負整数部1〜18桁、任意の小数点以下1〜6桁。冗長な先頭ゼロは不可。整数部の3桁カンマ、小数末尾のゼロを除いて比較する。通貨は JPY・円・USD・EUR、単位は g・kg・m・cm・個・pcs。円だけ JPY に揃える。通貨、単位、為替、税、倍率の推定や換算はしない。異なる明示単位は値が同じでも不一致。小数点カンマの資料、複数明細、曖昧な列はホストで対象を絞る。
+- 欠落は `missing`、読めない記載は `unreadable`、異なる2値は `conflict`。いずれも値を確定しない。矛盾には代表2件、判読不能には問題箇所と、あれば比較用の読めた箇所を残す。知らないラベルや対応外の表を網羅できない。単位のない数値や行から外れた文字を推測して採らない。
+
+## 比較と再処理
+
+`SkillCatalog.compare(reports, against: current)` は同一処理先・業務・範囲の2〜8資料を照合する。資料IDは一意、各資料の版と本文はその都度独立に再確認する。結果は項目別で、`sources` は比較した全資料のID。各資料の `artifact.findings` から位置を引く。いずれかで矛盾、または根拠付きの異なる値があれば `conflict`。全件で明示値が一致したときだけ `consistent`。欠落、読めない値、候補止まりは `incomplete`。一部読めた値は矛盾の検出だけに使う。別会議・別明細を束ねると正しい解釈にならない。
+
+`catalog.run(provider, on: current, reusing: prior)` は同じ処理先・同じ選択範囲で全欄が `observed` の検査済み結果だけを再利用する。その他はその技能全体を再実行し、他の技能を起動しない。本文や版の変更は拒否するので、ホストが選び直したら古い結果を渡さず新規に実行する。復号した `Artifact` は検査済みの `Review` として再利用できない。`Review` は照合のため原文をメモリに保持する。作業終了・権限失効時にはホストが参照を捨てる。

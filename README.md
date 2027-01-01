@@ -18,6 +18,8 @@ pages. The Swift library and JSON Lines CLI share the same deterministic v1 rule
 
 日付の「日」しか読めない場合、年や月を補って会議日を確定しません。必要な原文の選択はホストが担います。
 
+Swift ライブラリには、会議資料と金額・数量を別々に再確認する [SkillCatalog](docs/document-skills.md) もあります。処理先の登録、原文照合、資料間の矛盾、同一版での再利用を扱います。CLI の操作は引き続き会議抽出1件です。
+
 [入出力契約](docs/contract.md) · [設計と連携](docs/design.md) · [開発計画](docs/roadmap.md)
 
 ## Install locally
@@ -171,6 +173,27 @@ establish a conflict. Matching dates still leave the schedule unresolved. The ho
 mixed or incomplete sources, including unrecognized layouts. The [image replay](research/schedules.md)
 is an offline experiment. It never supplies a date to the CLI. See the [rules](docs/design.md#e9),
 [history and OCR replay](research/longitudinal.md) and [earlier comparison](research/public-meetings.md).
+
+### Review multiple documents in Swift
+
+```swift
+import Mochiwaza
+
+func review() throws -> [SkillCatalog.Comparison] {
+    let catalog = SkillCatalog()
+    let selected = try ["Amount:12 USD", "Amount:13 USD"].enumerated().map { index, text in
+        try SkillCatalog.Selection(workId: "work", scopeRef: "scope", sourceRef: "doc-\(index)",
+            revision: "v1", converter: "text/1", pages: [.init(1, text)])
+    }
+    let reports = try selected.map { try catalog.run(SkillCatalog.Skill.measures.builtin, on: $0) }
+    return try SkillCatalog.compare(reports, against: selected)
+}
+```
+
+The amount conflicts and the quantity is incomplete. Supply only approved pages for one
+target and recheck their current revision before comparing or reusing results. The
+[review contract](docs/document-skills.md) covers both skills, registration, candidate
+verification and position units. A matching result grants no authority to act.
 
 ## Development
 

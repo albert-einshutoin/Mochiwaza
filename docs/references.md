@@ -182,6 +182,65 @@ Blood の[固定版取得の挙動](https://github.com/anomalyco/blood/blob/1147
 - [Lean の検査器](../research/proof/verify_rules.py)と[重複省略の証明](../research/proof/Repeat.lean)を追加した。[Bend2 の verdict](https://github.com/bendlang/bend/blob/6dda2093ab084e21529e1906b3d0e55b8b5ebe50/bend2/main.ts#L962-L990) は処理系の検査として扱う。実装と仕様の同値性をこの結果だけから推定しない。
 - Blood は今回の Swift release の `minos` 14.0 と[上記の既存試験](#languages)の出力を照合した。既存の arm64 ライブラリは14.0指定で21個すべて15.0。Mochiwaza の Blood 版、Wasm GC、C++ の性能は未測定。
 
+<a id="e14"></a>
+## E14　技能の交換と複数資料の再確認（2027-01-01）
+
+[設計](design.md#e14) · [判定条件](roadmap.md#e14) · [実装と呼出し](document-skills.md) · [テスト](../Tests/MochiwazaTests/SkillCatalogTests.swift)
+
+### 一次資料と採否
+
+- [Agent Skills 仕様](https://agentskills.io/specification)の名前と互換条件、[MCP のツール契約](https://modelcontextprotocol.io/specification/2025-06-18/server/tools)の列挙・構造化出力・呼出側の検査を参考にした。この用途は依存する操作と欄が確定しているので完全一致で検索・登録する。任意のフォルダの読込みやプロトコルサーバーは採用しない。両仕様への準拠や実装同士の速度比較は主張しない。
+- [DoclingDocument の原本位置と表セル](https://docling-project.github.io/docling/reference/docling_document/)はページ、文字範囲、矩形、結合を別の情報として扱える。[W3C の Text Position Selector](https://www.w3.org/TR/annotation-model/#text-position-selector)も位置と原本の関係を扱う。変換器を取り替える際に文字単位の違いが残るため、本文・位置・引用を再照合する。画素位置と文字位置を混ぜず、横断するセルを暗黙に埋めない。Docling本体は今回実行していない。
+- [PDFKit の文字層](https://developer.apple.com/documentation/pdfkit/pdfpage/string)と[Vision の文字認識](https://developer.apple.com/documentation/vision/vnrecognizetextrequest)は実行した。[Foundation Models の可用性](https://developer.apple.com/documentation/foundationmodels/systemlanguagemodel/availability-swift.property)は `modelNotReady` だった。モデルの取得・推論はせず、交換先を模したコードの結果をモデル性能として扱わない。
+
+### 比較と反例
+
+変更前のCLIで金額・数量の行と英語の表は各 `abstain`。日付が異なる2資料は単独で各 `complete`。いずれも既存仕様通りで、技能の分離と別資料を指定した比較が必要だった。
+
+| 入力と指標 | 対照 | 今回の観測 |
+| --- | --- | --- |
+| [既存の公開資料由来](../research/public-meetings.json)の日英見出し20件。保存した接頭辞と文字列を連結して日付の候補または理由を比較 | 通常 v1 は追加確認用の期待値と1/20一致 | 会議再確認は20/20。候補14、判読不能5、欠落1。明示値への昇格0。既存の日付確認を再利用した効果で、v1 の誤り率ではない |
+| 合成した日英各80表。20個の数値に1行、同値、異値、通貨空欄を組み合わせ、金額と数量の状態・正規値を別採点 | 同じ処理の先頭行だけで240/320 | 全行で320/320。明示単位を持つ限定書式。未知の書式での精度は未測定 |
+| 合成8枚。日英の件名・日付・金額・数量を1行ずつ別々のPDFに描画し、ページごとにUTF-8全文と許可原文を照合 | PDFKit 8/8一致 | Vision 3/8一致。空白・字形を補正せず不一致5件は交換前に拒否。正本のない画像での自動確定率とは異なる |
+
+PDFは1枚ずつメモリ上で作成。初回はPDFDocumentの保持に問題があり、Visionの既定処理も実行エラーとなった。文書を保持し、1200×150画素、CPU指定、言語補正なしの accurate で再測定。生成を除き、描画を含む Vision は初回184 ms、続く7件は約38〜51 ms。PDFKit は約1.7〜2.1 ms。撮影・外部API・実データの送信なし。
+
+専門レビュー後の反例は修正前に2試験で10アサーションが失敗した。数量欄に見出しの語が混ざると金額差が消え、幅の広い表で対象列を見失った。さらに、同じ資料に読めない行と有効な値があると別資料との異値を見落とした。見出しとして確定できない行でも独立した既知列を確認し、読めた値を比較専用に分離した。修正後は両試験が通り、合意には使わない。交換試験は異版、Unicode 正規化、矛盾位置の省略、未知・重複キー、サイズ超過、違うページ、不正区間、欄の欠落の9例を拒否。
+
+### 処理時間と費用
+
+Apple Swift 6.4.4、arm64、release、同一プロセス、1ジョブ。1ページに5項目を持つ合成文、10ページでは同じ内容を各ページに置く。各方式を交替し最初の10件を除いた各200件、合計2,400件。呼出しと検査を計時し、戻り値を毎回照合。次の各セルは実時間中央値 / p95 / 1正答あたりの平均プロセスCPU時間で、単位はµs。
+
+| 技能 | ページ | 内蔵 | 交換 | 再利用 |
+| --- | ---: | ---: | ---: | ---: |
+| 会議 | 1 | 17.5 / 64.5 / 24 | 95.5 / 318.8 / 126 | 6.3 / 22.6 / 9 |
+| 会議 | 10 | 63.3 / 189.7 / 82 | 196.6 / 516.1 / 250 | 17.6 / 54.5 / 23 |
+| 金額・数量 | 1 | 8.9 / 30.1 / 12 | 70.0 / 202.0 / 89 | 6.1 / 23.6 / 9 |
+| 金額・数量 | 10 | 36.3 / 106.1 / 49 | 143.7 / 340.0 / 160 | 17.3 / 44.8 / 22 |
+
+交換は内蔵処理を登録した合成アダプタで、候補生成・JSON・独立の再計算を含む。内蔵成果物は会議498/517バイト、金額・数量400/419バイト。再利用は同じ処理先・全項目解決済みの同じ版に限定し、選択の再照合を含む。共有機の並行負荷があり、外部の製品やモデルへの速度優位は未評価。外部料金の発生なし。電力・端末償却・変換費・人の再確認時間はこの表に含めていない。
+
+### 再現
+
+[SkillReplay](../research/SkillReplay.swift) と [ConversionReplay](../research/ConversionReplay.swift) は検証専用。リポジトリ直下から次を実行する。検証先で利用できる Python の[依存](../requirements-dev.txt)と actionlint が必要。デバイスや処理系による可用性の差は未測定として残す。
+
+```sh
+V=$(~/.local/bin/verify-tmp new) || exit 1
+~/.local/bin/verify-tmp run "$V" bash scripts/ci.sh ci
+~/.local/bin/verify-tmp run "$V" bash -e -s <<'CHECK'
+D="$VERIFY_TMP/tmp"
+for name in SkillReplay ConversionReplay; do
+  swiftc -j 1 -O -swift-version 6 -parse-as-library -module-cache-path "$D/clang" \
+    -I "$D/build/release/Modules" "$D/build/release/Mochiwaza.build/"*.swift.o \
+    "research/$name.swift" -o "$D/$name"
+  "$D/$name" > "$VERIFY_LOGS/$name.log"
+  cat "$VERIFY_LOGS/$name.log"
+done
+CHECK
+```
+
+集計は `/Volumes/Satechi/Codex/Research/mochiwaza-e14-v-baf40bb6391a44d2/results/summary.json`。[取込5ファイルの順序](../research/standalone.md#suisui-に渡す変更)での長さ付きSHA-256は `b9283e3af9265641588f18f03460694b498201f7730bd6be276658ec44f05ce2`。変更した共有ファイルは `MeetingExtraction.swift` のみ。既存の呼出例は [E13](#e13) を維持する。
+
 <a id="e13"></a>
 ## E13　探索で確かめられなかった項目（2026-12-31）
 
