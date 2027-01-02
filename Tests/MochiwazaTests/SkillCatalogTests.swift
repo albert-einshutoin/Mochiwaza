@@ -8,6 +8,13 @@ final class SkillCatalogTests: XCTestCase {
     private let measures = C.Skill.measures.builtin
     private let text = "Title:Plan\nDate:2026-12-24\nRevision:2\nAmount:12 USD\nQuantity:1 kg"
 
+    private final class Calls: @unchecked Sendable {
+        private let lock = NSLock()
+        private var count = 0
+        func increment() { lock.lock(); defer { lock.unlock() }; count += 1 }
+        var value: Int { lock.lock(); defer { lock.unlock() }; return count }
+    }
+
     private func document(_ body: String, id: String = "a", revision: String = "r1",
                           converter: String = "text/1", scope: String = "s") throws -> C.Selection {
         try C.Selection(workId: "w", scopeRef: scope, sourceRef: id, revision: revision,
@@ -70,6 +77,105 @@ final class SkillCatalogTests: XCTestCase {
             XCTAssertEqual(result.artifact.provider, provider)
         }
         XCTAssertEqual(catalog.search(field: "unregistered"), [])
+    }
+
+    func testAuthorizedRunBindsTheRegisteredImplementationAndExactSnapshot() throws {
+        let calls = Calls()
+        let correct = C.Provider(skill: .meeting, id: "local", version: "1")
+        let wrongSkill = C.Provider(skill: .measures, id: "local", version: "1")
+        let wrongVersion = C.Provider(skill: .meeting, id: "local", version: "2")
+        let wrongID = C.Provider(skill: .meeting, id: "other", version: "1")
+        var catalog = C()
+        for provider in [correct, wrongSkill, wrongVersion, wrongID] {
+            try catalog.register(provider, dependencies: provider.skill.dependencies) { request in
+                calls.increment()
+                return try JSONEncoder().encode(C.reference(request))
+            }
+        }
+        let doc = try document(text)
+        let grant = C.Grant(provider: correct, selection: doc, fields: C.Skill.meeting.fields)
+        XCTAssertTrue(catalog.search(field: "title").contains(correct))
+        let allowed: Set<C.Provider> = [correct]
+        XCTAssertEqual(catalog.search(field: "title", permitted: allowed), [correct])
+        XCTAssertEqual(catalog.search(field: "amount", permitted: allowed), [])
+        XCTAssertThrowsError(try catalog.describe(wrongVersion, permitted: allowed))
+        XCTAssertEqual(try catalog.describe(correct, permitted: allowed).fields, C.Skill.meeting.fields)
+        XCTAssertEqual(try catalog.describe(correct).fields, C.Skill.meeting.fields)
+        XCTAssertEqual(try catalog.describe(correct).dependencies, C.Skill.meeting.dependencies)
+        XCTAssertEqual(calls.value, 0) // Discovery and description do not read the document.
+        XCTAssertThrowsError(try catalog.describe(.init(skill: .meeting, id: "not-registered", version: "1")))
+        for provider in [wrongSkill, wrongVersion, wrongID] {
+            XCTAssertThrowsError(try catalog.runAuthorized(provider, on: doc, grant: grant, fields: ["title"]))
+        }
+        for fields in [[], ["title", "title"], ["amount"], ["meetingDate", "unknown"]] {
+            XCTAssertThrowsError(try catalog.runAuthorized(correct, on: doc, grant: grant, fields: fields))
+        }
+        let narrow = C.Grant(provider: correct, selection: doc, fields: ["title"])
+        XCTAssertThrowsError(try catalog.runAuthorized(correct, on: doc, grant: narrow, fields: ["title"]))
+        for changed in [try document(text, revision: "r2"), try document(text, converter: "ocr/2"),
+                        try document(text, scope: "other"), try document(text, id: "b"),
+                        try document(text.replacingOccurrences(of: "\n", with: "\r\n"))] {
+            XCTAssertThrowsError(try catalog.runAuthorized(correct, on: changed, grant: grant, fields: ["title"]))
+            XCTAssertThrowsError(try catalog.runAuthorized(correct, on: doc, grant: grant,
+                                                            fields: ["title"], converted: changed))
+        }
+        XCTAssertEqual(calls.value, 0)
+        let result = try catalog.runAuthorized(correct, on: doc, grant: grant, fields: ["title"])
+        XCTAssertEqual(result.artifact.findings.map(\.value), ["Plan", "2026-12-24", "2"])
+        XCTAssertEqual(calls.value, 1)
+        let reused = try catalog.runAuthorized(correct, on: doc, grant: grant, fields: ["title"], reusing: result)
+        XCTAssertTrue(reused.reused)
+        XCTAssertEqual(calls.value, 1)
+        XCTAssertThrowsError(try catalog.runAuthorized(wrongSkill, on: doc, grant: grant,
+                                                        fields: ["amount"], reusing: result))
+        XCTAssertEqual(calls.value, 1)
+    }
+
+    func testSearchAtDifferentCandidateCounts() throws {
+        var catalog = C()
+        let reference: C.Candidate = { request in try JSONEncoder().encode(C.reference(request)) }
+        for n in 0...16 {
+            if n > 0 {
+                let provider = C.Provider(skill: .meeting, id: "candidate\(n)", version: "1")
+                try catalog.register(provider, dependencies: provider.skill.dependencies, candidate: reference)
+            }
+            if [0, 8, 16].contains(n) {
+                let allowed: Set<C.Provider> = [
+                    C.Skill.meeting.builtin, .init(skill: .meeting, id: "candidate1", version: "1")]
+                let start = DispatchTime.now().uptimeNanoseconds
+                var readback = 0
+                for _ in 0..<1_000 { readback += catalog.search(field: "title").count }
+                let elapsed = DispatchTime.now().uptimeNanoseconds - start
+                XCTAssertEqual(readback, 1_000 * (n + 1))
+                let permittedStart = DispatchTime.now().uptimeNanoseconds
+                var permittedReadback = 0
+                for _ in 0..<1_000 {
+                    permittedReadback += catalog.search(field: "title", permitted: allowed).count
+                }
+                let permittedElapsed = DispatchTime.now().uptimeNanoseconds - permittedStart
+                XCTAssertEqual(permittedReadback, n == 0 ? 1_000 : 2_000)
+                print("E20 search providers=\(n + 2) matches=\(n + 1) calls=1000 elapsedNS=\(elapsed)")
+                print("E20 permitted providers=\(n + 2) matches=\(n == 0 ? 1 : 2) calls=1000 elapsedNS=\(permittedElapsed)")
+            }
+        }
+        XCTAssertThrowsError(try catalog.register(.init(skill: .meeting, id: "overflow", version: "1"),
+                                                   dependencies: C.Skill.meeting.dependencies, candidate: reference))
+    }
+
+    func testAuthorizedProviderCannotReturnAnotherSkillsArtifact() throws {
+        let provider = C.Provider(skill: .meeting, id: "incorrect", version: "1")
+        var catalog = C()
+        try catalog.register(provider, dependencies: provider.skill.dependencies) { request in
+            let bytes = try JSONEncoder().encode(C.reference(request))
+            var object = try XCTUnwrap(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+            var identity = try XCTUnwrap(object["provider"] as? [String: Any])
+            identity["skill"] = C.Skill.measures.rawValue
+            object["provider"] = identity
+            return try JSONSerialization.data(withJSONObject: object)
+        }
+        let source = try document(text)
+        let grant = C.Grant(provider: provider, selection: source, fields: C.Skill.meeting.fields)
+        XCTAssertThrowsError(try catalog.runAuthorized(provider, on: source, grant: grant, fields: ["title"]))
     }
 
     func testRejectMalformedOrMisboundArtifacts() throws {

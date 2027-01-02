@@ -182,6 +182,36 @@ Blood の[固定版取得の挙動](https://github.com/anomalyco/blood/blob/1147
 - [Lean の検査器](../research/proof/verify_rules.py)と[重複省略の証明](../research/proof/Repeat.lean)を追加した。[Bend2 の verdict](https://github.com/bendlang/bend/blob/6dda2093ab084e21529e1906b3d0e55b8b5ebe50/bend2/main.ts#L962-L990) は処理系の検査として扱う。実装と仕様の同値性をこの結果だけから推定しない。
 - Blood は今回の Swift release の `minos` 14.0 と[上記の既存試験](#languages)の出力を照合した。既存の arm64 ライブラリは14.0指定で21個すべて15.0。Mochiwaza の Blood 版、Wasm GC、C++ の性能は未測定。
 
+<a id="e20"></a>
+## E20　Kodyの限定的な再利用と技能検索（2027-01-03）
+
+[設計](design.md#e20)・[採否と再評価](roadmap.md#e20)・[呼出例](document-skills.md#authorized-discovery)・[検査](../Tests/MochiwazaTests/SkillCatalogTests.swift)。公開資料を確認した。Kodyには接続せず、コードを転載せず、公開テストも実行していない。製品の比較値と模擬試験を分ける。
+
+| Kodyの一次資料 | 判断と本製品の範囲 |
+| --- | --- |
+| [概要](https://kody.codes/)・[仕組み](https://kody.codes/docs/how-kody-works)・[パッケージの寿命](https://kody.codes/docs/package-lifecycle) | 既存能力の発見、選択、限定した再利用を採用。成功した1回の結果だけで、任意コードを永続技能や許可にしない。既存技能の固定実装を利用する。 |
+| [下書き専用](https://kody.codes/docs/locked-gmail-drafts)・[認証情報](https://kody.codes/docs/credentials) | 下書き専用の操作制限と、下位のトークン権限は別であると明示されている。操作許可と秘密を分ける方針を採用。メール送信や資格情報の保管・解読・委任はホストが担当する。 |
+| [トリガー](https://kody.codes/docs/triggers)・[メモリー](https://kody.codes/docs/memory) | 技能、本人の記憶、チーム知識、秘密、実行カーソルを分ける。スケジュール・再開・保存は担当外。記憶や成功履歴から実行許可を作らない。 |
+| [検索と実行](https://kody.codes/docs/search-and-execute)・[ローカル実行](https://kody.codes/docs/local-execute) | 検索後に選択した定義だけを読む手順を採用。Kodyのローカル実行も利用状況の記録や料金があると明記されている。ここではモデル・Kody API・任意の動的コード実行を追加しない。 |
+| [画面の信頼性ガイド](https://github.com/kody-hq/kody/blob/c1cc65d5c6752048ea82de96eac513b3b78bea31/docs/guides/agent-wiki-building-apps-reliability.md) | 指定されたWebページは直接取得できなかった。固定版の公開ソースから、重複操作・権限・画面外の検査・未確定の再試行を確認。保存、承認、画面と外部操作はホストの責務に保つ。 |
+| [公開リポジトリ](https://github.com/kody-hq/kody)・[ライセンス](https://github.com/kody-hq/kody/blob/c1cc65d5c6752048ea82de96eac513b3b78bea31/LICENSE) | 確認時点のソースは独自のKody Licenseで、標準FSLとは異なる。コードを取り込まず、公開仕様とテストを検討材料にした。 |
+
+確認した公開テストは固定版 `c1cc65d5c6752048ea82de96eac513b3b78bea31` の[検索の表示範囲](https://github.com/kody-hq/kody/blob/c1cc65d5c6752048ea82de96eac513b3b78bea31/packages/worker/src/mcp/tools/package-search-identity-grants.node.test.ts)、[秘密の生値を返さない検査](https://github.com/kody-hq/kody/blob/c1cc65d5c6752048ea82de96eac513b3b78bea31/packages/worker/src/credentials/package-secret-get-never-returns-value.node.test.ts)、[固定した連携先で別のパッケージを拒否する検査](https://github.com/kody-hq/kody/blob/c1cc65d5c6752048ea82de96eac513b3b78bea31/packages/worker/src/integrations/integration-package-lock-execute.workers.test.ts)。Kodyの実装を実行・同条件計測したものではない。
+
+### 技能の検索と呼出しの合成比較
+
+従来は `withApprovedReviewSkill` と `SkillCatalog.run` を呼出し側が別々に結ぶ必要があり、渡した技能IDが実際に呼ぶクロージャと一致することを局所関数だけでは保証できなかった。新しい `runAuthorized` は認可された固定ID・版でカタログ内の登録済み処理先を選び、共有ゲートと既存の出力全体の照合を通す。別技能・ID・版の処理先、欄、本文・変換器・案件の差替えでは処理先0回。許可された呼出しは1回で正常値を返し、同条件の確認済み結果を再利用して追加呼出し0回。選んだ処理先が別技能IDを返す反例も拒否した。ホストから渡された `Grant` 自体の正当性や登録済みコードの内部操作はこの検査の対象外。
+
+候補数は内蔵2件、追加0・8・16件。1,000回のフィールド検索で、それぞれ全候補から1・9・17件、許可集合を通した場合1・2・2件。Swift 6.4.4 release、同じMacでの各1回の連続実測は次の通り。並行負荷を統制せず、小数点以下は1,000回の合計時間。速度の優劣や大規模検索への外挿はできない。
+
+| 登録候補の総数 | 全候補検索 | 許可候補の検索 |
+| ---: | ---: | ---: |
+| 2 | 0.160 ms | 0.233 ms |
+| 10 | 0.724 ms | 1.058 ms |
+| 18 | 1.272 ms | 2.132 ms |
+
+再現はSatechiの専用領域を使い、`swift test -c release --jobs 1 --disable-automatic-resolution --build-system native --scratch-path "$V/tmp/build" --cache-path "$V/tmp/cache" --filter 'SkillCatalogTests|SkillGateTests'` を `verify-tmp run "$V"` 経由で実行する。今回の集計は `/Volumes/Satechi/Codex/Research/mochiwaza-e20-v-6004019cdc6c480b/results/summary.json`。実データと課金、Kodyの実処理、モデル費用や利用者の作業時間は未測定。
+
 <a id="e19"></a>
 ## E19　技能の適用範囲と処理経路（2027-01-02）
 

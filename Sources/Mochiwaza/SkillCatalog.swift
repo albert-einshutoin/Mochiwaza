@@ -159,6 +159,63 @@ public struct SkillCatalog: Sendable {
             .sorted { ($0.skill.rawValue, $0.id, $0.version) < ($1.skill.rawValue, $1.id, $1.version) }
     }
 
+    /// The host provides the exact visible providers from its current authorization.
+    public func search(field: String, permitted: Set<Provider>) -> [Provider] {
+        search(field: field).filter { permitted.contains($0) }
+    }
+
+    /// Host-created authorization for one provider and one exact source snapshot.
+    public struct Grant: Sendable {
+        public let provider: Provider
+        public let selection: Selection
+        public let fields: [String]
+
+        public init(provider: Provider, selection: Selection, fields: [String]) {
+            self.provider = provider
+            self.selection = selection
+            self.fields = fields
+        }
+    }
+
+    public struct Descriptor: Sendable {
+        public let provider: Provider
+        public let fields: [String]
+        public let dependencies: [String]
+    }
+
+    /// Read only the chosen registered definition. This does not call a provider.
+    public func describe(_ provider: Provider) throws -> Descriptor {
+        try provider.validate()
+        guard provider == provider.skill.builtin || adapters[provider] != nil else { throw ProductFailure.unsupported }
+        return Descriptor(provider: provider, fields: provider.skill.fields, dependencies: provider.skill.dependencies)
+    }
+
+    public func describe(_ provider: Provider, permitted: Set<Provider>) throws -> Descriptor {
+        guard permitted.contains(provider) else { throw ProductFailure.denied }
+        return try describe(provider)
+    }
+
+    /// Bind the host grant to the selected registered implementation before dispatch.
+    public func runAuthorized(_ provider: Provider, on current: Selection, grant: Grant,
+                              fields: [String], converted: Selection? = nil,
+                              reusing previous: Review? = nil) throws -> Review {
+        try grant.selection.check(current)
+        let selected: MeetingExtraction.ReviewSkill = provider.skill == .meeting ? .meeting : .measures
+        let granted: MeetingExtraction.ReviewSkill = grant.provider.skill == .meeting ? .meeting : .measures
+        let context = ProductContext(requestId: "review", scopeRef: current.scopeRef,
+                                     workId: current.workId, revision: current.revision)
+        let expected = ProductContext(requestId: "review", scopeRef: grant.selection.scopeRef,
+                                      workId: grant.selection.workId, revision: grant.selection.revision)
+        let authorization = MeetingExtraction.ReviewGrant(providerID: grant.provider.id,
+            providerVersion: grant.provider.version, fields: grant.fields)
+        return try MeetingExtraction.withApprovedReviewSkill(current.input, context: context, approvedContext: expected,
+            sourceRef: grant.selection.sourceRef, requiredPages: grant.selection.originals, skill: selected,
+            providerID: provider.id, providerVersion: provider.version, fields: fields,
+            grants: [granted: authorization]) { _ in
+                try run(provider, on: current, converted: converted, reusing: previous)
+            }
+    }
+
     public static func reference(_ request: Request) throws -> Artifact {
         let document = request.selection
         let findings: [Finding]

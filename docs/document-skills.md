@@ -11,6 +11,33 @@
 | `agents/review_meeting/v1` | `title`, `meetingDate`, `revision` | `agents/extract_meeting/v1` |
 | `agents/review_measures/v1` | `amount`, `quantity` | なし |
 
+<a id="authorized-discovery"></a>
+## 許可された候補の発見と呼出し
+
+ホストが、現在の本人・案件・用途について許可した `Set<SkillCatalog.Provider>` を独立に準備する。`catalog.search(field: "title", permitted: permitted)` は登録済みかつ許可済みの候補のIDと版を返す。選択後に `try catalog.describe(provider, permitted: permitted)` で、その候補の欄と依存のみ読む。検索・定義取得は資料本文を処理先に渡さず、処理先を実行しない。0件なら保留し、未許可の候補や別の検索先に自動変更しない。
+
+```swift
+import Foundation
+import Mochiwaza
+
+func readApproved(
+    catalog: SkillCatalog, provider: SkillCatalog.Provider,
+    permitted: Set<SkillCatalog.Provider>, approved: SkillCatalog.Selection,
+    current: SkillCatalog.Selection, approvedFields: [String]
+) throws -> SkillCatalog.Review {
+    guard catalog.search(field: "title", permitted: permitted).contains(provider) else {
+        throw CocoaError(.featureUnsupported)
+    }
+    _ = try catalog.describe(provider, permitted: permitted)
+    let grant = SkillCatalog.Grant(provider: provider, selection: approved, fields: approvedFields)
+    return try catalog.runAuthorized(provider, on: current, grant: grant, fields: ["title"])
+}
+```
+
+`approvedFields` はホストが確認した許可であり、`describe` の出力だけから自動的に作らない。現在の技能は全定義欄を返すので、全欄とページ本文を渡す許可がなければ拒否する。ホストは最新の許可で候補集合と `Grant` を毎回作る。別の技能・処理先・版、異なる本文や変換器版、古い結果は照合する。秘密値を処理先IDや許可記録に入れない。
+
+この入口は登録済みのクロージャだけを選ぶが、クロージャの内部動作の隔離を保証しない。ホストが安全性、認証情報、操作許可、実行履歴を管理し、信頼できないコードを登録しない。互換性のため既存の `search(field:)`・`describe`・`run` は残るため、許可境界が必要な統合先はこれらを迂回経路として公開しない。処理先の返答は `runAuthorized` 内で既存の全体・根拠照合を通す。
+
 `Skill.allCases` が定義。内蔵処理先は各技能の `.builtin`、実装版は `Product.version`。別実装はホストが信頼するローカルコードに限り、技能・実装ID・実装版を固定して登録する。`search(field:)` はフィールド名で検索し、技能ID・実装ID・実装版の順に列挙する。自動選択しない。次は適合確認用に内蔵規則を呼び戻す例。
 
 ```swift
