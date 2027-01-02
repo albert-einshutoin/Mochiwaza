@@ -182,6 +182,37 @@ Blood の[固定版取得の挙動](https://github.com/anomalyco/blood/blob/1147
 - [Lean の検査器](../research/proof/verify_rules.py)と[重複省略の証明](../research/proof/Repeat.lean)を追加した。[Bend2 の verdict](https://github.com/bendlang/bend/blob/6dda2093ab084e21529e1906b3d0e55b8b5ebe50/bend2/main.ts#L962-L990) は処理系の検査として扱う。実装と仕様の同値性をこの結果だけから推定しない。
 - Blood は今回の Swift release の `minos` 14.0 と[上記の既存試験](#languages)の出力を照合した。既存の arm64 ライブラリは14.0指定で21個すべて15.0。Mochiwaza の Blood 版、Wasm GC、C++ の性能は未測定。
 
+<a id="e19"></a>
+## E19　技能の適用範囲と処理経路（2027-01-02）
+
+[設計](design.md#e19)・[採否と再評価](roadmap.md#e19)・[組込方法](document-skills.md#skill-gate)・[合成試験](../Tests/MochiwazaTests/SkillGateTests.swift)。実データ、商用サービス、モデル呼出しは行っていない。
+
+| 出典 | 担当部分の判断 |
+| --- | --- |
+| [講演録](https://ai.engineer/talks/hUCn9ZnXujQ-build-coding-agent-harness-from-empty-loop)・[講演者の記事](https://tej.as/blog/how-to-build-a-coding-agent-harness) | ツール一覧、制限、実行前の検査、段階分けを参考にする。講演は一般的なコード実行も扱うが、本製品にそれを追加しない。[元動画](https://youtu.be/hUCn9ZnXujQ)は直接取得できなかったため講演録を参照。 |
+| [工程別の技能評価](https://arxiv.org/abs/2610.01833)・[ST-WebAgentBench](https://arxiv.org/abs/2410.06703)・[経路の忠実性](https://arxiv.org/abs/2604.12147) | 結果と工程の合否を別に測る。前者では最終数値が合っても経路逸脱が起きたと報告。論文の率を本製品や今回の合成試験に転用しない。 |
+| [Governance by Construction](https://arxiv.org/abs/2605.20874)・[IBMポリシー論文](https://research.ibm.com/publications/towards-enforcing-company-policy-adherence-in-agentic-workflows)・[OpenAPI契約](https://developer.ibm.com/tutorials/agent-harness-engineering-openapi-tool-contracts/) | ツール呼出し前の検査と契約を限定採用。今回の技能ゲートは許可情報を受け取る局所関数で、企業規則のコンパイルやクロージャ内部の強制隔離は行わない。 |
+| [本番計測の研究](https://proceedings.mlr.press/v306/pan26a.html)・[IBMエージェント評価](https://www.ibm.com/jp-ja/think/topics/ai-agent-evaluation)・[評価ワークフロー](https://developer.ibm.com/learningpaths/watsonx-orchestrate-agentops/agent-evaluation-workflows/) | 品質、経路、介入を別に測り、欠測をゼロ扱いしない。今回の2技能の検査で実際の本人の時間や運用コストを推定しない。 |
+| [ITBench](https://research.ibm.com/blog/it-agent-benchmark)・[CUGA](https://research.ibm.com/blog/cuga-agent-framework)・[BeeAI](https://research.ibm.com/blog/ai-agent-reliability-beeai) | 道具の適用条件と工程を明示する点を参考にする。IT障害の解決や汎用オーケストレータは製品外。記事の競合順位は今回の実測ではない。 |
+| [AI投資](https://www.ibm.com/thought-leadership/institute-business-value/jp-ja/report/agentic-ai-profits)・[拡大の手引き](https://www.ibm.com/thought-leadership/institute-business-value/report/scale-agentic-ai)・[企業運用](https://www.ibm.com/thought-leadership/institute-business-value/report/agentic-ai-enterprise-operations)・[実行ハーネス](https://www.ibm.com/think/insights/beyond-conversational-ai-why-forward-deployed-engineers-need-harness-for-real-execution) | 企業全体の投資・組織・運用を扱う資料。実運用の費用・品質・人の介入を別途測る判断に使う。調査の集計を本製品の効果としない。 |
+
+残りの[評価の動画](https://youtu.be/NdrSPm6NCdk)、[文脈の動画](https://youtu.be/BwXremQ-i6I)、[評価器の動画](https://youtu.be/oWVmQDqZ7tw)、[トレースの動画](https://youtu.be/iZX6d0OdZys)、[MCPの動画](https://youtu.be/Ons1Fv3IE4U)、[フレームワークの動画](https://youtu.be/ZVPlLaehjLk)、[追加の講演動画](https://youtu.be/Ui3NfHhkhZI)は直接取得できず、映像・音声の内容を未確認とする。IBMの[異種資料検索論文](https://research.ibm.com/publications/efficient-context-retrieval-for-data-centric-agents-over-heterogeneous-sources)と[AssetOpsのページ](https://research.ibm.com/blog/asset-ops-benchmark)も直接取得できなかった。確認できない資料から実装要件や数値を推測しない。再評価時に原文を取得できれば見直す。
+
+### 同じ入力での経路と技能の比較
+
+[SkillGateTests](../Tests/MochiwazaTests/SkillGateTests.swift) は、会議名 `Plan` が正しく返ると仮定しても、別案件・範囲・版・本文・ページ、許可されていない技能、処理先ID・版、空欄・未知欄・重複欄、不完全な欄許可の17例で処理先コールバックが0回であることを要求する。許可された1例は1回。これはホストが新しい入口を必ず使う場合の局所試験であり、プロセス外の実経路を測ったものではない。
+
+会議技能と金額技能の組合せは、同一入力に対し会議→金額と金額→会議の双方を実行。会議名 `Plan` と `12 USD` は一致し、会議だけを要求した時点の呼出しは会議1回。2順序・合成1資料の比較で、より一般的な最適順序を示さない。実装は選択した順に処理するだけで、運用計画を決定しない。
+
+```sh
+V=$(~/.local/bin/verify-tmp new) || exit 1
+printf '%s\n' "$V"
+~/.local/bin/verify-tmp run "$V" swift test -c release --jobs 1 --disable-automatic-resolution --build-system native --scratch-path "$V/tmp/build" --cache-path "$V/tmp/cache" --filter 'SkillGateTests|SkillCatalogTests'
+~/.local/bin/verify-tmp run "$V" bash scripts/ci.sh ci
+```
+
+変更した取込ファイルは `MeetingExtraction.swift` のみ。カーネルSHA-256は `170a86fcf7d9a93d9be8263ef6abf391877a5472903e1b50ba9d1ee739d97b4f`、[5ファイルの長さ付きSHA-256](../research/standalone.md#suisui-に渡す変更)は `f15a03cadcf7644add1204f92e477c895151fe7205addc240ff0b9a5ab11c22d`。
+
 <a id="e18"></a>
 ## E18　成果物の全必須条件と案件境界（2027-01-02）
 

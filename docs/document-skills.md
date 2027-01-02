@@ -52,6 +52,15 @@ func inspect(_ approved: SkillCatalog.Selection) throws -> SkillCatalog.Review {
 
 事前にホストが1対象・1資料の権限と現在版を確かめ、独立に選択した必要ページと本文を `try MeetingExtraction.validateSelection(input, sourceRef: sourceRef, requiredPages: requiredPages)` で照合する。印字された版も要件なら `reviewNeeds` に現在の原本版と要求する版を渡し、`revision` の未確認理由が残れば保留する。`measures` 単独では入力外の必要ページや版を知らない。複数資料は資料IDと結果の対応を保つ。値のない欄を別資料から補完しない。[境界試験](../Tests/MochiwazaTests/MeetingMeasuresTests.swift)を参照。
 
+<a id="skill-gate"></a>
+## 組込の技能呼出し前に適用条件を確かめる
+
+`MeetingExtraction.ReviewSkill` は `.meeting` と `.measures`。各技能の `fields` は単体の `SkillCatalog.Skill.fields` と共通。`MeetingExtraction.ReviewGrant(providerID: "builtin", providerVersion: "1", fields: skill.fields)` はホストが事前に認可した処理先と欄を表す。版は例であり、実際は使用する固定版を渡す。
+
+`try MeetingExtraction.withApprovedReviewSkill(input, context: requestContext, approvedContext: selectionContext, sourceRef: sourceRef, requiredPages: pages, skill: skill, providerID: providerID, providerVersion: providerVersion, fields: requestedFields, grants: grants) { approvedInput in ... }` のクロージャ内だけでホストが処理先を選び実行する。技能、処理先ID、版、目的の欄、業務・範囲・現在版、ページ集合・本文と入力上限を処理前に照合する。許可外・案件違いは `denied`、版や本文の変更は `stale`、不正な欄や重複は `invalid`。失敗時はクロージャを呼ばない。入力形式の正否や抽出の成功だけでは資料の受領・事実は確定しない。
+
+いずれの技能も全定義欄を返すため、`grants[skill].fields` は全定義欄を許可している必要がある。クロージャに渡すのは選択済みページ全文で、対象外欄をマスクしない。許可と実際の処理先への紐付け、監査と隔離はホスト責務。別経路の呼出しやクロージャ内部で起きる操作はこの関数では検出できない。出力は既存の交換検査・原文照合に必ず通す。[単体試験](../Tests/MochiwazaTests/SkillGateTests.swift)参照。
+
 <a id="artifact-evidence"></a>
 ## 成果物に添える抽出済みの根拠
 

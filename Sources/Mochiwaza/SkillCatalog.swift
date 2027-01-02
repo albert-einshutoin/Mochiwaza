@@ -8,8 +8,8 @@ public struct SkillCatalog: Sendable {
 
         public var fields: [String] {
             switch self {
-            case .meeting: ["title", "meetingDate", "revision"]
-            case .measures: ["amount", "quantity"]
+            case .meeting: MeetingExtraction.ReviewSkill.meeting.fields
+            case .measures: MeetingExtraction.ReviewSkill.measures.fields
             }
         }
 
