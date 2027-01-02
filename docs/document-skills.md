@@ -52,6 +52,13 @@ func inspect(_ approved: SkillCatalog.Selection) throws -> SkillCatalog.Review {
 
 事前にホストが1対象・1資料の権限と現在版を確かめ、独立に選択した必要ページと本文を `try MeetingExtraction.validateSelection(input, sourceRef: sourceRef, requiredPages: requiredPages)` で照合する。印字された版も要件なら `reviewNeeds` に現在の原本版と要求する版を渡し、`revision` の未確認理由が残れば保留する。`measures` 単独では入力外の必要ページや版を知らない。複数資料は資料IDと結果の対応を保つ。値のない欄を別資料から補完しない。[境界試験](../Tests/MochiwazaTests/MeetingMeasuresTests.swift)を参照。
 
+<a id="artifact-evidence"></a>
+## 成果物に添える抽出済みの根拠
+
+`try MeetingExtraction.artifactEvidence(input, context: current, receivedContext: received, sourceRef: sourceRef, requiredPages: pages, requiredEdition: edition, output: output, requiredFields: ["title", "meetingDate"])` は、1資料のv1抽出結果を現在の案件・範囲・版・原文に照合する。受信元の文脈は、本文やモデルが自己申告した値ではなく、ホストが処理先の要求と応答に結び付けて保持したものを渡す。名前だけ同じ別案件をホストが誤って同じ文脈に結び付けた場合、本処理では区別できない。
+
+返る各 `Field` は元の1ページの連続したUnicodeスカラー半開区間と値。必須欄は `title`、`meetingDate`、`revision` のうち1〜3件で重複不可。未読・欠落・矛盾は `unavailable`。要求した版が一致しない場合も返さない。別の案件・範囲は `denied`、版や本文の変更は `stale`。結果全体や位置の改変は拒否する。受信先に渡す前の許可確認、成果物中の文章が引用で十分に支えられるかの意味判定、v1外の金額等の確認は別途必要。
+
 <a id="handoff"></a>
 ## 未解決項目と確認先を一緒に渡す
 

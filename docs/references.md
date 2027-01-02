@@ -182,6 +182,37 @@ Blood の[固定版取得の挙動](https://github.com/anomalyco/blood/blob/1147
 - [Lean の検査器](../research/proof/verify_rules.py)と[重複省略の証明](../research/proof/Repeat.lean)を追加した。[Bend2 の verdict](https://github.com/bendlang/bend/blob/6dda2093ab084e21529e1906b3d0e55b8b5ebe50/bend2/main.ts#L962-L990) は処理系の検査として扱う。実装と仕様の同値性をこの結果だけから推定しない。
 - Blood は今回の Swift release の `minos` 14.0 と[上記の既存試験](#languages)の出力を照合した。既存の arm64 ライブラリは14.0指定で21個すべて15.0。Mochiwaza の Blood 版、Wasm GC、C++ の性能は未測定。
 
+<a id="e18"></a>
+## E18　成果物の全必須条件と案件境界（2027-01-02）
+
+[設計](design.md#e18)・[採否と再評価](roadmap.md#e18)・[組込方法](document-skills.md#artifact-evidence)・[固定試験](../Tests/MochiwazaTests/ArtifactEvidenceTests.swift)。以下8件は公開情報を2027-01-02に確認した。各評価を実行したとは扱わない。
+
+| 出典 | 担当範囲での採否・理由・条件 |
+| --- | --- |
+| [Harness Optimization](https://huggingface.co/spaces/joelniklaus/harness-optimization) | 固定モデル、開発24件と最終100件の分離、同条件の採点と費用内訳を限定採用。モデルの成果は自製品へ転用しない。モデル実験時には版と推論条件を固定し、未使用資料で確認する。 |
+| [Mismanaged Geniuses](https://alexzhang13.github.io/blog/2026/mgh/) | 分解の重要性は仮説として参照。自動分解や学習は成果物と案件の根拠を失わない保証が示せるまで保留。 |
+| [Meta-Harness論文](https://arxiv.org/abs/2603.28052) | 失敗時の入力・実行履歴・出力を再現可能に残す方針を採用。モデルによるコード探索と自動導入は、評価環境と採否の権限が独立するまで見送る。 |
+| [Meta-Harness実験ページ](https://yoonholee.com/meta-harness/) | 候補・評価・履歴を分ける考え方を採用。論文の結果を当製品の改善率とみなさない。 |
+| [Harvey LAB](https://www.harvey.ai/blog/introducing-harveys-legal-agent-benchmark) | 各項目と全必須条件の双方を採用。法律業務の成果物全体と抽出済みの3欄は違うため、抽出試験から法務精度や業務完結率を主張しない。 |
+| [Harvey LAB-AA](https://artificialanalysis.ai/evaluations/harvey-lab-aa) | 重大な誤認を別に測る発想を採用。v1.1の120件は非公開データで、異なる採点版の公表値は比較しない。 |
+| [harvey-labs](https://github.com/harveyai/harvey-labs) | 成果物と条件ごとの採点を参照。実装・データ・外部モデルは実行していない。意味的な裏付けをこの抽出器の一致判定に含めない。 |
+| [Stirrup](https://github.com/ArtificialAnalysis/Stirrup) | モデルと道具を切り分ける点を参照。汎用実行基盤・外部接続を製品に追加する必要はなく見送る。 |
+
+### 固定した同一採点の比較
+
+[合成テスト](../Tests/MochiwazaTests/ArtifactEvidenceTests.swift)は16文書を各4種類で改変し、別案件、同値の別箇所、1欄の途中まで、異なる欄の値の継ぎ合わせの64反例を作る。各8文書を開発用と別の文字列・日付・接頭辞を持つ評価用に分け、同じ4項目の判定を用いる。値の出現だけを見る基準では全64件を誤受理、元の欄と案件の照合では64件すべてを拒否。16件の正常な全必須欄は受理した。無権限・誤認・欠落は互いに平均せず別の拒否条件として検査。これは実案件やモデルからの独立した精度評価ではない。
+
+実行はリポジトリ直下からSatechiの専用領域を作り、対象テストと全試験を同じバイナリ条件で実施する。失敗した場合はログを上書きせず原因と変更を分ける。
+
+```sh
+V=$(~/.local/bin/verify-tmp new) || exit 1
+printf '%s\n' "$V"
+~/.local/bin/verify-tmp run "$V" swift test -c release --jobs 1 --disable-automatic-resolution --build-system native --scratch-path "$V/tmp/build" --cache-path "$V/tmp/cache" --filter ArtifactEvidenceTests
+~/.local/bin/verify-tmp run "$V" bash scripts/ci.sh ci
+```
+
+変更した取込ファイルは `MeetingExtraction.swift` のみ。カーネルSHA-256は `4b67af30c2d343ede9fe1f686c84f6729e493005d1b173e20482056e40b5e92f`、[5ファイルの長さ付きSHA-256](../research/standalone.md#suisui-に渡す変更)は `c69b62314df9a43d44a1414be87aa52cf53ee819f838871f4dbce1490e4f26ba`。成果物の意味や全文の網羅性は別途評価を要する。
+
 <a id="e17"></a>
 ## E17　誰に確認できるかを根拠と一緒に引き継ぐ（2027-01-02）
 
