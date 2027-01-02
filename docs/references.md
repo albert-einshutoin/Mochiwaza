@@ -196,7 +196,14 @@ Blood の[固定版取得の挙動](https://github.com/anomalyco/blood/blob/1147
 | [ITBench](https://research.ibm.com/blog/it-agent-benchmark)・[CUGA](https://research.ibm.com/blog/cuga-agent-framework)・[BeeAI](https://research.ibm.com/blog/ai-agent-reliability-beeai) | 道具の適用条件と工程を明示する点を参考にする。IT障害の解決や汎用オーケストレータは製品外。記事の競合順位は今回の実測ではない。 |
 | [AI投資](https://www.ibm.com/thought-leadership/institute-business-value/jp-ja/report/agentic-ai-profits)・[拡大の手引き](https://www.ibm.com/thought-leadership/institute-business-value/report/scale-agentic-ai)・[企業運用](https://www.ibm.com/thought-leadership/institute-business-value/report/agentic-ai-enterprise-operations)・[実行ハーネス](https://www.ibm.com/think/insights/beyond-conversational-ai-why-forward-deployed-engineers-need-harness-for-real-execution) | 企業全体の投資・組織・運用を扱う資料。実運用の費用・品質・人の介入を別途測る判断に使う。調査の集計を本製品の効果としない。 |
 
-残りの[評価の動画](https://youtu.be/NdrSPm6NCdk)、[文脈の動画](https://youtu.be/BwXremQ-i6I)、[評価器の動画](https://youtu.be/oWVmQDqZ7tw)、[トレースの動画](https://youtu.be/iZX6d0OdZys)、[MCPの動画](https://youtu.be/Ons1Fv3IE4U)、[フレームワークの動画](https://youtu.be/ZVPlLaehjLk)、[追加の講演動画](https://youtu.be/Ui3NfHhkhZI)は直接取得できず、映像・音声の内容を未確認とする。IBMの[異種資料検索論文](https://research.ibm.com/publications/efficient-context-retrieval-for-data-centric-agents-over-heterogeneous-sources)と[AssetOpsのページ](https://research.ibm.com/blog/asset-ops-benchmark)も直接取得できなかった。確認できない資料から実装要件や数値を推測しない。再評価時に原文を取得できれば見直す。
+<a id="e19-video-update"></a>
+### 動画概要と追加論文の照合
+
+映像・音声は取得できなかった。親チャットが公式概要と章立てを確認した結果として、[段階読込みと委任](https://youtu.be/Ui3NfHhkhZI)は02:31で必要な手順の読込み、04:07で別文脈への委任、10:08〜12:00で通常・技能・委任・併用を扱う。静的な技能選択だけを現在の採用範囲とし、手順書の動的読込みと4方式の性能を実装済み・実測済みとしない。
+
+同じ確認結果では、[採点器](https://youtu.be/NdrSPm6NCdk)は18:30と21:11で偏りと人の判定による校正、[文脈](https://youtu.be/BwXremQ-i6I)は04:35〜07:32で誤情報・注意分散・ツール混同・矛盾、[評価](https://youtu.be/oWVmQDqZ7tw)は28:51と1:00:04で重大反例と経路、[トレース](https://youtu.be/iZX6d0OdZys)は03:56でツール実行記録、[MCP](https://youtu.be/Ons1Fv3IE4U)は業務連携、[フレームワーク](https://youtu.be/ZVPlLaehjLk)は選択を扱う。これらは経路と結果の別検査、ホストの実行記録、重要な反例の回帰を支持する。採点器やMCPによる技能実行を採用・実測したわけではない。映像や字幕の全文は未確認で、追加の要件や数値は推測しない。
+
+取得できなかった[AssetOpsの記事](https://research.ibm.com/blog/asset-ops-benchmark)の代わりに一次論文 [AssetOpsBench](https://arxiv.org/abs/2506.03828) を確認。専門エージェントの組合せとプラン実行方式を模擬環境で比較しており、技能の順序だけを見た今回の1資料・2順序の検査とは範囲が違う。[ITBench](https://arxiv.org/abs/2502.05352) はIT運用の多様な自動化タスクを扱う。両者を実行したとは扱わない。[異種資料検索論文](https://research.ibm.com/publications/efficient-context-retrieval-for-data-centric-agents-over-heterogeneous-sources)は直接取得できず、原文は未確認。
 
 ### 同じ入力での経路と技能の比較
 
